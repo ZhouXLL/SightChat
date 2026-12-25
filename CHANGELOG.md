@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-25
+
+### Added
+
+- 模型与接口地址不匹配提示：只把模型名改成 `deepseek-chat` 等、接口地址仍是 OpenAI 默认值时，设置页会在模型下方提示「`deepseek-chat` 属于 DeepSeek，接口地址应改为 `https://api.deepseek.com/v1`」并提供「切换」按钮；反向（DeepSeek 接口配 GPT 模型）提示「改用 `deepseek-chat`」。存在不匹配时阻止保存并提示先修复。
+- 引导页默认服务商由 OpenAI 改为 DeepSeek（仍可一键切换 OpenAI 等模板）；在引导页模型输入框填入其他服务商的模型名时，接口地址与模板会自动跟随切换。
+
 ## [0.1.5] - 2026-12-25
 
 ### Added

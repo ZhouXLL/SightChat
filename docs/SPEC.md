@@ -543,3 +543,4 @@ SightChat/
 - **界面改版（v0.1.3）**：对话面板改为输入框卡片（聚焦高亮）、圆角气泡、去边框工具按钮与极简头部；设置 / 引导 / 记忆页改为胶囊标签栏、卡片阴影、分段式布局；移除说明性小字（面板快捷键提示、设置与引导页描述句、记忆页副标题与格式提示等），仅保留字段标签与运行状态。
 - **网络错误定位（v0.1.4）**：背景 `enrichFetchError` 把 `Failed to fetch` 细分为两类——`chrome.permissions.contains` 缺少接口域名授权 → `perm_denied`「未授权访问 `<origin>`」；已授权仍失败 → `network`「无法连接 `<origin>`」。设置页新增未授权横幅与「授予访问权限」按钮；保存/测试连接时先调用 `chrome.permissions.request` 再写存储，保住用户手势；面板错误气泡对 `network` / `perm_denied` / `http_401` / `http_403` / `bad_url` / `bad_model` 显示「设置」按钮（`data-act="settings"` → `ui.open`）。
 - **错误重试与文本提取（v0.1.5）**：错误气泡新增「重试」（`data-act="retry"`，清空错误后复用回填的问题/选区再次发送）；`extractErrorMessage`（`src/background/llm.ts`）从服务端错误响应 JSON 中取 `error.message` / `message`，避免气泡显示整段 JSON。
+- **模型 / 接口匹配（v0.1.6）**：设置页按 `originOf(baseUrl)` 与模板 `models` 互相校对，接口是 OpenAI 默认值（或为空）而模型属于其他模板时显示「切换」，接口属于某模板而模型属于其他模板时显示「改用默认模型」，不匹配时保存被拦截；引导页默认模板改为 DeepSeek，模型输入框 `change` 时按模型名自动切换模板（保留用户输入的模型名）。

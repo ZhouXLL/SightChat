@@ -6,7 +6,7 @@ import { LOCAL_MODELS, requestOrigins } from './settings';
 
 export async function renderWelcome(view: HTMLElement): Promise<void> {
   const config = await loadConfig();
-  let providerId = 'openai';
+  let providerId = 'deepseek';
 
   const chips = PROVIDER_TEMPLATES.filter((p) => p.id !== 'custom')
     .map(
@@ -28,10 +28,10 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
     <div class="step">
       <h2><span class="num">1</span> 连接大模型</h2>
       <div class="chips" id="w-providers">${chips}</div>
-      <label><span class="lbl">接口地址（Base URL）</span><input id="w-base" type="text" value="${esc(config.llm.baseUrl || 'https://api.openai.com/v1')}" /></label>
+      <label><span class="lbl">接口地址（Base URL）</span><input id="w-base" type="text" value="${esc(config.llm.baseUrl || 'https://api.deepseek.com/v1')}" /></label>
       <label><span class="lbl">API Key</span><input id="w-key" type="password" placeholder="sk-..." value="${esc(config.llm.apiKey)}" autocomplete="off" /></label>
       <div class="row">
-        <label style="flex:2 1 240px"><span class="lbl">模型名称</span><input id="w-model" type="text" value="${esc(config.llm.model || 'gpt-4o-mini')}" /></label>
+        <label style="flex:2 1 240px"><span class="lbl">模型名称</span><input id="w-model" type="text" value="${esc(config.llm.model || 'deepseek-chat')}" /></label>
         <label style="flex:0 0 auto;align-self:end;margin-bottom:10px"><button class="btn" id="w-test-llm" type="button">测试连接</button></label>
       </div>
       <p class="hint" id="w-llm-result"></p>
@@ -83,8 +83,21 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
       .forEach((c) => c.classList.toggle('active', (c as HTMLElement).dataset.id === id));
     $('w-base').value = tpl.baseUrl;
     $('w-model').value = tpl.defaultModel;
-    if (!tpl.needsKey) $('w-key').placeholder = '无需密钥，可留空';
+    $('w-key').placeholder = tpl.needsKey ? 'sk-...' : '无需密钥，可留空';
   }
+
+  // Typing a model name from another provider (e.g. deepseek-chat while the
+  // OpenAI chip is active) should move the base URL along with it.
+  $('w-model').addEventListener('change', () => {
+    const typed = $('w-model').value.trim();
+    const tpl = PROVIDER_TEMPLATES.find(
+      (t) => t.id !== 'custom' && (t.defaultModel === typed || t.models.includes(typed)),
+    );
+    if (tpl && tpl.id !== providerId) {
+      applyProvider(tpl.id);
+      $('w-model').value = typed;
+    }
+  });
 
   function toggleEmb(): void {
     const value = (document.querySelector('input[name="w-emb"]:checked') as HTMLInputElement | null)

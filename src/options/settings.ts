@@ -105,6 +105,7 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
         <label style="flex:1 1 160px"><span class="lbl">上下文窗口（0 自动）</span><input id="llm-ctx" type="number" min="0" step="1024" value="${config.llm.contextWindow}" /></label>
       </div>
       <datalist id="llm-model-list"></datalist>
+      <div class="mismatch" id="llm-mismatch" hidden></div>
       <div class="row">
         <label style="flex:1 1 110px"><span class="lbl">temperature</span><input id="llm-temp" type="number" step="0.1" min="0" max="2" value="${config.llm.temperature}" /></label>
         <label style="flex:1 1 110px"><span class="lbl">max_tokens</span><input id="llm-max" type="number" step="256" min="64" value="${config.llm.maxTokens}" /></label>
@@ -192,6 +193,68 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
       : `未识别 · ${info.contextWindow} 上下文`;
   }
 
+  type Tpl = (typeof PROVIDER_TEMPLATES)[number];
+
+  /** The provider template whose API origin matches this base URL, if any. */
+  function templateByBase(base: string): Tpl | null {
+    const origin = originOf(base);
+    if (!origin) return null;
+    return PROVIDER_TEMPLATES.find((t) => t.id !== 'custom' && originOf(t.baseUrl) === origin) ?? null;
+  }
+
+  /** The provider template that ships this model name, if any. */
+  function templateByModel(model: string): Tpl | null {
+    const m = model.trim();
+    if (!m) return null;
+    return (
+      PROVIDER_TEMPLATES.find((t) => t.id !== 'custom' && (t.defaultModel === m || t.models.includes(m))) ??
+      null
+    );
+  }
+
+  function switchProvider(tpl: Tpl): void {
+    input('llm-base').value = tpl.baseUrl;
+    providerSelect.value = tpl.id;
+    const list = document.getElementById('llm-model-list') as HTMLDataListElement | null;
+    if (list) list.innerHTML = tpl.models.map((m) => `<option value="${esc(m)}"></option>`).join('');
+    if (!tpl.needsKey) input('llm-key').placeholder = '无需密钥，可留空';
+    updateCap();
+    checkModelMismatch();
+    void refreshGrant();
+  }
+
+  /**
+   * Catch the classic mistake of picking a model name (e.g. deepseek-chat) while
+   * the base URL is still the OpenAI default, so requests never hit the right API.
+   */
+  function checkModelMismatch(): void {
+    const box = document.getElementById('llm-mismatch') as HTMLElement | null;
+    if (!box) return;
+    const base = input('llm-base').value.trim();
+    const model = modelInput.value.trim();
+    box.hidden = true;
+    box.innerHTML = '';
+    box.dataset.fix = '';
+    box.dataset.tpl = '';
+    if (!model) return;
+    const current = templateByBase(base);
+    const owner = templateByModel(model);
+    if (!owner || owner.id === current?.id) return;
+    if (!base || current?.id === 'openai') {
+      box.hidden = false;
+      box.dataset.fix = 'base';
+      box.dataset.tpl = owner.id;
+      box.innerHTML = `<span>${esc(model)} 属于 ${esc(owner.label)}，接口地址应改为 ${esc(owner.baseUrl)}</span><button class="btn small" id="btn-fix-llm" type="button">切换</button>`;
+      return;
+    }
+    if (current) {
+      box.hidden = false;
+      box.dataset.fix = 'model';
+      box.dataset.tpl = current.id;
+      box.innerHTML = `<span>接口是 ${esc(current.label)}，${esc(model)} 属于 ${esc(owner.label)}</span><button class="btn small" id="btn-fix-llm" type="button">改用 ${esc(current.defaultModel)}</button>`;
+    }
+  }
+
   function applyTemplate(id: string): void {
     const tpl = PROVIDER_TEMPLATES.find((p) => p.id === id);
     if (!tpl) return;
@@ -199,9 +262,11 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
     modelInput.value = tpl.defaultModel;
     const list = document.getElementById('llm-model-list') as HTMLDataListElement;
     list.innerHTML = tpl.models.map((m) => `<option value="${esc(m)}"></option>`).join('');
-    if (tpl.id === 'ollama') input('llm-key').placeholder = 'Ollama 无需密钥，可留空';
+    if (!tpl.needsKey) input('llm-key').placeholder = '无需密钥，可留空';
     input('llm-ctx').value = String(lookupModel(tpl.defaultModel).contextWindow);
     updateCap();
+    checkModelMismatch();
+    void refreshGrant();
   }
 
   function toggleEmbeddingBox(): void {
@@ -284,12 +349,34 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
   }
 
   providerSelect.addEventListener('change', () => applyTemplate(providerSelect.value));
-  modelInput.addEventListener('input', updateCap);
+  modelInput.addEventListener('input', () => {
+    updateCap();
+    checkModelMismatch();
+  });
+  input('llm-base').addEventListener('input', checkModelMismatch);
   input('llm-base').addEventListener('change', () => void refreshGrant());
   input('emb-base').addEventListener('change', () => void refreshGrant());
   document
     .querySelectorAll('input[name="emb-provider"]')
     .forEach((r) => r.addEventListener('change', toggleEmbeddingBox));
+
+  document.getElementById('llm-mismatch')?.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('#btn-fix-llm');
+    if (!btn) return;
+    const box = document.getElementById('llm-mismatch') as HTMLElement;
+    const tpl = PROVIDER_TEMPLATES.find((p) => p.id === box.dataset.tpl);
+    if (!tpl) return;
+    if (box.dataset.fix === 'model') {
+      modelInput.value = tpl.defaultModel;
+      input('llm-ctx').value = String(lookupModel(tpl.defaultModel).contextWindow);
+      updateCap();
+      checkModelMismatch();
+      toast(`已改用 ${tpl.defaultModel}`, 'ok');
+    } else {
+      switchProvider(tpl);
+      toast(`已切换到 ${tpl.label}`, 'ok');
+    }
+  });
 
   document.getElementById('btn-grant')?.addEventListener('click', async () => {
     const granted = await requestOrigins(readForm());
@@ -303,6 +390,12 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
     const next = readForm();
     if (!originOf(next.llm.baseUrl) && next.llm.baseUrl) {
       toast('接口地址需要以 http:// 或 https:// 开头', 'error');
+      return;
+    }
+    const mismatchBox = document.getElementById('llm-mismatch') as HTMLElement | null;
+    if (mismatchBox && !mismatchBox.hidden) {
+      toast('接口地址与模型不匹配，请先点击提示里的按钮', 'error');
+      mismatchBox.scrollIntoView({ block: 'center', behavior: 'smooth' });
       return;
     }
     // Request host origins first, while the click still counts as a user gesture.
@@ -410,5 +503,6 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
 
   toggleEmbeddingBox();
   updateCap();
+  checkModelMismatch();
   void refreshGrant();
 }
