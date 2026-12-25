@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-25
+
+### Changed
+
+- 界面字体改为 ChatGPT 风格的系统中性字体栈，不再沿用偏厚重的默认中文回退：拉丁字符优先 `Segoe UI Variable Text` / `Segoe UI`（macOS 走 SF Pro），中文优先 PingFang SC，Windows 上优先使用系统自带的 `Noto Sans SC`（再回退 Hiragino Sans GB / Microsoft YaHei UI / Microsoft YaHei），不加载任何网络字体。对话面板与设置 / 引导页统一使用该字体栈；代码块补齐 Menlo / Monaco / Liberation Mono / Courier New。
+
 ## [0.1.11] - 2026-12-25
 
 ### Changed

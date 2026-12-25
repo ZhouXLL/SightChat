@@ -8,7 +8,7 @@ export const PANEL_CSS = `
 :host { all: initial; }
 .sc-root, .sc-root * { box-sizing: border-box; }
 .sc-root {
-  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", Helvetica, "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", Arial, sans-serif;
   font-size: 14px; line-height: 1.65; color: #0d0d0d; text-align: left; direction: ltr;
   -webkit-font-smoothing: antialiased;
 }
@@ -117,7 +117,7 @@ export const PANEL_CSS = `
 .sc-md ul, .sc-md ol { margin: 6px 0 10px; padding-left: 22px; }
 .sc-md li { margin: 2px 0; }
 .sc-md pre { background: #0d0d0d; color: #f5f5f5; padding: 12px 14px; border-radius: 12px; overflow-x: auto; font-size: 12.5px; line-height: 1.6; margin: 10px 0; }
-.sc-md code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.sc-md code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; font-size: 12.5px; }
 .sc-md :not(pre) > code { background: #f2f2f2; border-radius: 5px; padding: 1px 5px; }
 .sc-md pre code { background: transparent; padding: 0; color: inherit; }
 .sc-md blockquote { margin: 10px 0; padding: 2px 12px; border-left: 3px solid #e5e5e5; color: #525252; }
