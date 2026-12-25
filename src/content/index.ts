@@ -9,7 +9,7 @@ import type {
   RpcResponse,
   RpcResultMap,
 } from '../shared/protocol';
-import type { Conversation, InjectedMeta, Message, PublicConfig } from '../shared/types';
+import type { Conversation, Message, PublicConfig } from '../shared/types';
 import { downloadText } from './export';
 import { compressImageFile } from './image';
 import { isSpeechSupported, SpeechInput } from './speech';
@@ -22,8 +22,17 @@ const BALL_MARGIN = 12;
 /** Drop within this many px of the left/right edge to dock the orb there. */
 const BALL_SNAP = 24;
 const BALL_KEY = 'sightchat.ball';
-const PANEL_W = 400;
+const PANEL_KEY = 'sightchat.panel';
 const PANEL_GAP = 14;
+const MIN_PANEL_W = 340;
+const MIN_PANEL_H = 360;
+const THINKING_PHRASES = [
+  '模型正在放风筝…',
+  '模型正在冲一杯咖啡…',
+  '模型正在翻书找答案…',
+  '模型正在赶来的路上…',
+  '模型正在整理灵感…',
+];
 
 interface PendingImage {
   dataUrl: string;
@@ -37,8 +46,6 @@ interface Streaming {
   userSelection: string;
   userImages: string[];
   text: string;
-  reasoning: string;
-  meta: InjectedMeta | null;
 }
 
 interface Ui {
@@ -55,6 +62,7 @@ interface Ui {
   speechBtn: HTMLButtonElement;
   fileInput: HTMLInputElement;
   autoPopup: HTMLInputElement;
+  resizeHandle: HTMLElement;
   toast: HTMLElement;
 }
 
@@ -76,7 +84,9 @@ const state = {
 const ICON_MIC =
   '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path d="M8 21h8"/></svg>';
 const ICON_STOP =
-  '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" stroke="none" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
+  '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" stroke="none" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
+const ICON_SEND =
+  '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>';
 
 const PANEL_HTML = `
   <div class="sc-root">
@@ -87,20 +97,23 @@ const PANEL_HTML = `
 
     <section class="sc-panel" hidden>
       <header class="sc-head">
-        <div class="sc-brand"><span class="sc-logo"></span><span>SightChat</span></div>
+        <div class="sc-brand">
+          <span class="sc-logo"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v4M12 16v4M4 12h4M16 12h4M6.3 6.3l2.8 2.8M14.9 14.9l2.8 2.8M17.7 6.3l-2.8 2.8M9.1 14.9l-2.8 2.8"/></svg></span>
+          <span>SightChat</span>
+        </div>
         <div class="sc-head-actions">
-          <button type="button" data-act="memory" title="记忆管理">记忆</button>
-          <button type="button" data-act="settings" title="设置">设置</button>
+          <button type="button" data-act="memory" title="记忆管理" aria-label="记忆管理"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10.5 5.2 8.5 4.5 6 4.5H4v13h2c2.5 0 4.5.7 6 2 1.5-1.3 3.5-2 6-2h2v-13h-2c-2.5 0-4.5.7-6 2z"/><path d="M12 6.5v13"/></svg></button>
+          <button type="button" data-act="settings" title="设置" aria-label="设置"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9"/><circle cx="16.5" cy="7" r="2.2"/><path d="M20 17h-9"/><circle cx="7.5" cy="17" r="2.2"/></svg></button>
           <button type="button" data-act="close" title="收起" aria-label="收起">✕</button>
         </div>
       </header>
 
       <div class="sc-sessions">
         <select class="sc-conv" title="切换会话"></select>
-        <button type="button" data-act="new-conv" title="新建">＋</button>
-        <button type="button" data-act="rename-conv" title="重命名">改名</button>
-        <button type="button" data-act="del-conv" title="删除">删除</button>
-        <button type="button" data-act="export-md" title="让模型整理成 Markdown 文档并下载">导出</button>
+        <button type="button" data-act="new-conv" title="新建会话" aria-label="新建会话"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button type="button" data-act="rename-conv" title="重命名" aria-label="重命名"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 7.5l3 3"/></svg></button>
+        <button type="button" data-act="del-conv" title="删除会话" aria-label="删除会话"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6.5 7l.8 12.1A1 1 0 0 0 8.3 20h7.4a1 1 0 0 0 1-.9L17.5 7"/></svg></button>
+        <button type="button" data-act="export-md" title="整理为 Markdown 文档并下载" aria-label="导出 Markdown 文档"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/></svg></button>
       </div>
 
       <div class="sc-jobs" hidden>
@@ -113,13 +126,13 @@ const PANEL_HTML = `
       <div class="sc-compose">
         <div class="sc-chips"></div>
         <div class="sc-box">
-          <textarea class="sc-input" rows="1" placeholder="输入问题…"></textarea>
+          <textarea class="sc-input" rows="1" placeholder="给 SightChat 发送消息…"></textarea>
           <div class="sc-tools">
             <button type="button" class="sc-ibtn" data-act="image" title="上传图片" aria-label="上传图片"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 16l-5-5-8 8"/></svg></button>
             <button type="button" class="sc-ibtn" data-act="speech" title="语音输入" aria-label="语音输入"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path d="M8 21h8"/></svg></button>
             <input type="file" class="sc-file" accept="image/*" hidden />
             <span class="sc-grow"></span>
-            <button type="button" data-act="send" class="sc-send">发送</button>
+            <button type="button" data-act="send" class="sc-send" title="发送" aria-label="发送">${ICON_SEND}</button>
           </div>
         </div>
         <div class="sc-foot">
@@ -130,6 +143,8 @@ const PANEL_HTML = `
           </label>
         </div>
       </div>
+
+      <div class="sc-resize" title="拖动调整大小" aria-hidden="true"><svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M10.5 4.5 4.5 10.5"/><path d="M10.5 8 8 10.5"/></svg></div>
     </section>
 
     <div class="sc-toast" hidden></div>
@@ -178,6 +193,7 @@ function boot(): void {
     speechBtn: q<HTMLButtonElement>('[data-act="speech"]'),
     fileInput: q<HTMLInputElement>('.sc-file'),
     autoPopup: q<HTMLInputElement>('.sc-auto-popup'),
+    resizeHandle: q<HTMLElement>('.sc-resize'),
     toast: q<HTMLElement>('.sc-toast'),
   };
 
@@ -187,6 +203,23 @@ function boot(): void {
   let toastTimer = 0;
   let rafPending = false;
   let pingTimer = 0;
+  let thinkingIdx = 0;
+  let thinkingTimer = 0;
+
+  function stopThinking(): void {
+    if (!thinkingTimer) return;
+    window.clearInterval(thinkingTimer);
+    thinkingTimer = 0;
+  }
+
+  function startThinking(): void {
+    stopThinking();
+    thinkingTimer = window.setInterval(() => {
+      thinkingIdx = (thinkingIdx + 1) % THINKING_PHRASES.length;
+      const el = shadow.querySelector('.sc-thinking-text');
+      if (el) el.textContent = THINKING_PHRASES[thinkingIdx];
+    }, 2400);
+  }
 
   /* ------------------------------ port keep-alive ------------------------------ */
 
@@ -253,17 +286,107 @@ function boot(): void {
     ui.ball.classList.toggle('sc-peek', peek);
   }
 
+  /* ------------------------- panel: size / position ------------------------- */
+
+  let panelW = 400;
+  let panelH = 0; // 0 = fill the viewport between the 12px margins
+  let panelLoaded = false;
+  let panelResizeStart: { id: number; px: number; py: number; w: number; h: number } | null = null;
+
+  function clampPanelSize(w: number, h: number): { w: number; h: number } {
+    const maxW = Math.max(MIN_PANEL_W, window.innerWidth - 24);
+    const maxH = Math.max(MIN_PANEL_H, window.innerHeight - 24);
+    return {
+      w: clampNum(Math.round(w), Math.min(MIN_PANEL_W, maxW), maxW),
+      h: clampNum(Math.round(h), Math.min(MIN_PANEL_H, maxH), maxH),
+    };
+  }
+
+  async function ensurePanelSize(): Promise<void> {
+    if (panelLoaded) return;
+    panelLoaded = true;
+    try {
+      const got = await chrome.storage.local.get(PANEL_KEY);
+      const saved = got[PANEL_KEY] as { w?: unknown; h?: unknown } | undefined;
+      if (saved && typeof saved.w === 'number' && typeof saved.h === 'number') {
+        panelW = saved.w;
+        panelH = saved.h;
+      }
+    } catch {
+      /* use default size */
+    }
+  }
+
+  function savePanelSize(): void {
+    try {
+      void chrome.storage.local.set({ [PANEL_KEY]: { w: panelW, h: panelH } });
+    } catch {
+      /* extension context may be invalidated */
+    }
+  }
+
   /** Keep the panel beside the orb instead of covering it. */
   function positionPanel(): void {
     if (!state.open) return;
     const vw = window.innerWidth;
-    const width = Math.min(PANEL_W, vw - 24);
+    const fullH = Math.max(MIN_PANEL_H, window.innerHeight - 24);
+    const { w, h } = clampPanelSize(panelW, panelH > 0 ? panelH : fullH);
+    panelW = w;
+    panelH = h;
     const onRightHalf = ball.x + BALL_SIZE / 2 >= vw / 2;
-    const left = onRightHalf ? ball.x - width - PANEL_GAP : ball.x + BALL_SIZE + PANEL_GAP;
-    ui.panel.style.width = `${width}px`;
-    ui.panel.style.left = `${clampNum(left, 12, vw - width - 12)}px`;
+    const left = onRightHalf ? ball.x - w - PANEL_GAP : ball.x + BALL_SIZE + PANEL_GAP;
+    ui.panel.style.width = `${w}px`;
+    ui.panel.style.height = `${h}px`;
+    ui.panel.style.left = `${clampNum(left, 12, Math.max(12, vw - w - 12))}px`;
     ui.panel.style.right = 'auto';
   }
+
+  ui.resizeHandle.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = ui.panel.getBoundingClientRect();
+    panelResizeStart = {
+      id: e.pointerId,
+      px: e.clientX,
+      py: e.clientY,
+      w: rect.width,
+      h: rect.height,
+    };
+    ui.panel.classList.add('sc-resizing');
+    try {
+      ui.resizeHandle.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+  });
+
+  ui.resizeHandle.addEventListener('pointermove', (e) => {
+    if (!panelResizeStart || e.pointerId !== panelResizeStart.id) return;
+    e.preventDefault();
+    const next = clampPanelSize(
+      panelResizeStart.w + (e.clientX - panelResizeStart.px),
+      panelResizeStart.h + (e.clientY - panelResizeStart.py),
+    );
+    panelW = next.w;
+    panelH = next.h;
+    positionPanel();
+  });
+
+  function endPanelResize(e: PointerEvent): void {
+    if (!panelResizeStart || e.pointerId !== panelResizeStart.id) return;
+    panelResizeStart = null;
+    ui.panel.classList.remove('sc-resizing');
+    try {
+      ui.resizeHandle.releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    savePanelSize();
+  }
+
+  ui.resizeHandle.addEventListener('pointerup', endPanelResize);
+  ui.resizeHandle.addEventListener('pointercancel', endPanelResize);
 
   function saveBall(): void {
     try {
@@ -407,6 +530,7 @@ function boot(): void {
       if (port === p) port = null;
       if (state.streaming) {
         stopPing();
+        stopThinking();
         const s = state.streaming;
         state.streaming = null;
         state.streamError = '连接中断，请重试';
@@ -433,12 +557,9 @@ function boot(): void {
     if (!s || msg.runId !== s.runId) return;
     switch (msg.t) {
       case 'meta':
-        s.meta = msg.meta;
-        scheduleStreamRender();
         break;
       case 'delta':
         if (msg.text) s.text += msg.text;
-        if (msg.reasoning) s.reasoning += msg.reasoning;
         scheduleStreamRender();
         break;
       case 'done':
@@ -464,17 +585,13 @@ function boot(): void {
 
   /* ------------------------------ render ------------------------------ */
 
-  function metaHtml(meta: InjectedMeta): string {
-    const parts = [`记忆 ${meta.memoryCount} 条`, `~${meta.promptTokensEst} tokens`];
-    if (meta.droppedMemories > 0) parts.push(`丢 ${meta.droppedMemories} 条记忆`);
-    if (meta.droppedRounds > 0) parts.push(`丢 ${meta.droppedRounds} 轮历史`);
-    if (meta.selectionTruncated) parts.push('选区已截断');
-    return `<div class="sc-meta" title="${escapeHtml(meta.memoryIds.join(', '))}">${escapeHtml(parts.join(' · '))}</div>`;
+  function thinkingHtml(): string {
+    return `<div class="sc-thinking"><span class="sc-thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="sc-thinking-text">${escapeHtml(THINKING_PHRASES[thinkingIdx])}</span></div>`;
   }
 
   function userMessageHtml(text: string, selection: string, imageUrls: string[]): string {
     const sel = selection
-      ? `<div class="sc-attn">选区 ${selection.length} 字：${escapeHtml(selection.replace(/\s+/g, ' ').slice(0, 80))}${selection.length > 80 ? '…' : ''}</div>`
+      ? `<div class="sc-attn">引用选区：${escapeHtml(selection.replace(/\s+/g, ' ').slice(0, 80))}${selection.length > 80 ? '…' : ''}</div>`
       : '';
     const imgs = imageUrls.length
       ? `<div class="sc-imgs">${imageUrls.map((u) => `<img class="sc-img" src="${escapeHtml(u)}" alt="图片" />`).join('')}</div>`
@@ -489,28 +606,21 @@ function boot(): void {
         .filter((u): u is string => Boolean(u));
       return userMessageHtml(m.content, '', imgs);
     }
-    const reasoning = m.reasoning
-      ? `<details class="sc-reason"><summary>思考过程</summary><div class="sc-think">${escapeHtml(m.reasoning)}</div></details>`
-      : '';
     const trunc = m.truncated
       ? '<div class="sc-warn"><span>达到输出上限，回答可能被截断</span><button type="button" data-act="settings">调大 max_tokens</button></div>'
       : '';
-    const meta = m.injected ? metaHtml(m.injected) : '';
-    return `<div class="sc-msg sc-assistant">${reasoning}<div class="sc-md">${renderMarkdown(m.content)}</div>${trunc}${meta}</div>`;
+    return `<div class="sc-msg sc-assistant"><div class="sc-md">${renderMarkdown(m.content)}</div>${trunc}</div>`;
   }
 
   function streamingInner(s: Streaming): string {
-    const reasoning = s.reasoning
-      ? `<details class="sc-reason" open><summary>思考中…</summary><div class="sc-think">${escapeHtml(s.reasoning)}</div></details>`
-      : '';
-    const body = s.text ? renderMarkdown(s.text) : '<span class="sc-typing">…</span>';
-    const meta = s.meta ? metaHtml(s.meta) : '';
-    return `${reasoning}<div class="sc-md">${body}</div>${meta}`;
+    const body = s.text ? renderMarkdown(s.text) : thinkingHtml();
+    return `<div class="sc-md">${body}</div>`;
   }
 
   function updateStreamingBubble(): void {
     const s = state.streaming;
     if (!s) return;
+    if (s.text) stopThinking();
     const el = shadow.getElementById('sc-stream');
     if (!el) {
       renderMessages();
@@ -547,11 +657,9 @@ function boot(): void {
       parts.push(
         '<div class="sc-guide">尚未配置模型 API<br /><button type="button" data-act="settings">去配置</button></div>',
       );
-    } else if (cfg && cfg.configured && !cfg.embeddingReady) {
-      parts.push('<div class="sc-attn">长期记忆未启用（未配置 Embedding）</div>');
     }
     if (state.messages.length === 0 && !state.streaming && cfg?.configured) {
-      parts.push('<div class="sc-empty">选中文字即可提问</div>');
+      parts.push('<div class="sc-empty">有什么可以帮你？</div>');
     }
     for (const m of state.messages) parts.push(messageHtml(m));
     const s = state.streaming;
@@ -575,10 +683,7 @@ function boot(): void {
       return;
     }
     ui.convSelect.innerHTML = state.conversations
-      .map(
-        (c) =>
-          `<option value="${escapeHtml(c.id)}">${escapeHtml(c.title)}${c.memoryCount ? ` · ${c.memoryCount} 条记忆` : ''}</option>`,
-      )
+      .map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.title)}</option>`)
       .join('');
     if (state.convId) ui.convSelect.value = state.convId;
   }
@@ -600,7 +705,14 @@ function boot(): void {
   }
 
   function renderTools(): void {
-    ui.sendBtn.textContent = state.streaming ? '停止' : '发送';
+    const sendMode = state.streaming ? 'stop' : 'send';
+    if (ui.sendBtn.dataset.mode !== sendMode) {
+      ui.sendBtn.dataset.mode = sendMode;
+      ui.sendBtn.innerHTML = state.streaming ? ICON_STOP : ICON_SEND;
+      const label = state.streaming ? '停止生成' : '发送';
+      ui.sendBtn.title = label;
+      ui.sendBtn.setAttribute('aria-label', label);
+    }
     ui.speechBtn.classList.toggle('sc-active', speech.active);
     const speechMode = speech.active ? 'on' : 'off';
     if (ui.speechBtn.dataset.mode !== speechMode) {
@@ -679,6 +791,7 @@ function boot(): void {
   }
 
   async function openPanel(): Promise<void> {
+    await ensurePanelSize();
     state.open = true;
     ui.panel.hidden = false;
     positionPanel();
@@ -698,6 +811,7 @@ function boot(): void {
 
   function closePanel(): void {
     if (state.streaming) abortStream();
+    stopThinking();
     state.open = false;
     ui.panel.hidden = true;
     renderTools();
@@ -756,6 +870,7 @@ function boot(): void {
     state.assetUrls.clear();
     state.streaming = null;
     stopPing();
+    stopThinking();
     state.streamError = null;
     state.pendingJobs = 0;
     await refreshConversations();
@@ -786,7 +901,8 @@ function boot(): void {
     const btn = ui.shadow.querySelector('[data-act="export-md"]') as HTMLButtonElement | null;
     if (btn) {
       btn.disabled = true;
-      btn.textContent = '整理中…';
+      btn.classList.add('sc-busy');
+      btn.title = '正在整理 Markdown 文档…';
     }
     try {
       const res = await rpc('sessions.exportMarkdown', { id: conv.id });
@@ -801,7 +917,8 @@ function boot(): void {
       exporting = false;
       if (btn) {
         btn.disabled = false;
-        btn.textContent = '导出';
+        btn.classList.remove('sc-busy');
+        btn.title = '整理为 Markdown 文档并下载';
       }
     }
   }
@@ -832,6 +949,7 @@ function boot(): void {
 
   async function finishStreaming(): Promise<void> {
     stopPing();
+    stopThinking();
     if (!state.streaming) return;
     state.streaming = null;
     state.streamError = null;
@@ -842,6 +960,7 @@ function boot(): void {
 
   function onStreamError(message: string, code?: string): void {
     stopPing();
+    stopThinking();
     const s = state.streaming;
     state.streaming = null;
     state.streamError = message;
@@ -906,16 +1025,16 @@ function boot(): void {
     }
 
     const runId = newId('run');
+    thinkingIdx = 0;
     state.streaming = {
       runId,
       userText: text,
       userSelection: state.selection,
       userImages: dataUrls,
       text: '',
-      reasoning: '',
-      meta: null,
     };
     state.streamError = null;
+    startThinking();
 
     ui.input.value = '';
     autoGrow();

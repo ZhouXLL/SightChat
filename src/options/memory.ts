@@ -5,14 +5,7 @@ import {
   emptyProfile,
 } from '../memory/profile';
 import type { Conversation, MemoryRecord, ProfileRecord } from '../shared/types';
-import {
-  clearMemories,
-  countMemories,
-  deleteMemory,
-  getProfile,
-  listMemories,
-  putProfile,
-} from '../storage/repo';
+import { getProfile, listMemories, putProfile } from '../storage/repo';
 import { buildBackup, importBackup, validateBackup } from './backup';
 import { callRpc, downloadFile, esc, fmtTime, toast } from './dom';
 
@@ -60,15 +53,11 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
         <div id="mem-profile"></div>
         <div class="row" style="margin-top:10px">
           <button class="btn small" id="mem-profile-edit" type="button">编辑画像</button>
-          <button class="btn ghost small" id="mem-profile-reset" type="button">重置画像</button>
         </div>
       </section>
       <section class="card">
         <h2>会话信息</h2>
         <div id="mem-conv-info"></div>
-        <div class="row" style="margin-top:10px">
-          <button class="btn danger small" id="mem-delete-conv" type="button">删除会话</button>
-        </div>
       </section>
     </div>
 
@@ -76,7 +65,6 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
       <h2>长期记忆 <span class="badge" id="mem-count">0 条</span></h2>
       <div class="row" style="margin-bottom:6px">
         <button class="btn" id="mem-run-jobs" type="button">整理 <span id="mem-pending"></span></button>
-        <button class="btn danger" id="mem-clear" type="button">清空记忆</button>
       </div>
       <div class="row" style="margin-bottom:8px">
         <input id="mem-search" type="search" placeholder="搜索记忆或标签" style="flex:1 1 220px" />
@@ -253,10 +241,7 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
       .map(
         (m) => `
         <li class="mem-item" data-id="${esc(m.id)}">
-          <div class="top">
-            <div class="txt">${esc(m.text)}</div>
-            <button class="btn danger small" data-act="del" type="button">删除</button>
-          </div>
+          <div class="txt">${esc(m.text)}</div>
           <div class="meta">
             ${(m.tags ?? []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
             <span>重要度 ${esc((m.importance ?? 0.5).toFixed(2))}</span>
@@ -371,39 +356,6 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
     toast('已刷新', 'ok');
   });
 
-  $('mem-list').addEventListener('click', async (e) => {
-    const btn = (e.target as HTMLElement).closest('button[data-act="del"]') as HTMLButtonElement | null;
-    if (!btn) return;
-    const item = btn.closest('.mem-item') as HTMLElement | null;
-    const id = item?.dataset.id;
-    if (!id) return;
-    if (!window.confirm('删除这条记忆？')) return;
-    await deleteMemory(id);
-    toast('已删除', 'ok');
-    await loadCurrent();
-  });
-
-  $('mem-profile-reset').addEventListener('click', async () => {
-    if (!state.currentId) return;
-    if (!window.confirm('重置该会话画像？')) return;
-    const reset = emptyProfile(state.currentId);
-    await putProfile(reset);
-    toast('画像已重置', 'ok');
-    await loadCurrent();
-  });
-
-  $('mem-delete-conv').addEventListener('click', async () => {
-    if (!state.currentId) return;
-    const conv = state.conversations.find((c) => c.id === state.currentId);
-    if (!conv) return;
-    const msg = `删除会话「${conv.title}」？\n将同时删除 ${state.messageCount} 条消息和 ${state.memories.length} 条记忆，无法恢复。`;
-    if (!window.confirm(msg)) return;
-    await callRpc('sessions.delete', { id: state.currentId });
-    toast('会话及其记忆已删除', 'ok');
-    state.currentId = '';
-    await reload();
-  });
-
   $('mem-run-jobs').addEventListener('click', async () => {
     if (!state.currentId) return;
     const res = await callRpc('jobs.run', { conversationId: state.currentId });
@@ -412,19 +364,6 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
       res.ran > 0 ? 'ok' : 'info',
     );
     window.setTimeout(() => void loadCurrent(), 1500);
-  });
-
-  $('mem-clear').addEventListener('click', async () => {
-    if (!state.currentId) return;
-    const n = await countMemories(state.currentId);
-    if (n === 0) {
-      toast('该会话没有记忆', 'info');
-      return;
-    }
-    if (!window.confirm(`清空该会话的 ${n} 条记忆？不影响其他会话。`)) return;
-    await clearMemories(state.currentId);
-    toast('已清空该会话记忆', 'ok');
-    await loadCurrent();
   });
 
   $('bak-export-conv').addEventListener('click', async () => {

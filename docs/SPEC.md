@@ -87,8 +87,8 @@
 
 ### 1.5 上下文注入可视化
 
-- ⚠️ 每条回答下方显示一行「本次注入 N 条记忆 / 约 X tokens」，可展开查看注入了哪些记忆片段。
-- 该信息同时用于调试召回质量，是隐私型产品的信任杠杆。
+- 注入统计（记忆条数、token 估算、召回的 memoryIds）仍记录在消息的 `injected` 字段中用于调试与审计，但**不在对话界面显示**（v0.1.9 起移除原「本次注入 N 条记忆 / 约 X tokens」行）。
+- 模型思考期间用轮换的趣味过场提示（如「模型正在放风筝…」）替代思考过程原文显示，回答正文开始输出后立即隐藏。
 
 ---
 
@@ -353,7 +353,7 @@ SightChat/
 
 - 顶部有**会话选择器**（默认当前会话，可切换查看其它会话的记忆）；所有操作作用于所选会话。
 - 分页列出记忆：文本、标签、重要度、创建/更新时间、被召回次数；支持搜索、按标签筛选、单条删除（二次确认）、**清空所选会话的全部记忆**（二次确认，文案写明「仅清空该会话，不影响其他会话」）。
-- 会话列表项上显示该会话的记忆条数，删除会话时可直接看到影响面。
+- 会话列表项只显示会话标题，不附带记忆条数；删除会话时确认框展示将删除的消息数与记忆数。
 - 不提供跨会话批量清空记忆的总开关（隔离语义优先）；如需清除全部数据，引导到「清除扩展数据」或设置中的「重置全部数据」按钮（二次确认，清空所有会话 + 所有记忆 + 配置，需重新引导）。
 
 ### 8.2 用户画像查看
@@ -544,3 +544,4 @@ SightChat/
 - **模型 / 接口匹配（v0.1.6）**：设置页按 `originOf(baseUrl)` 与模板 `models` 互相校对，接口是 OpenAI 默认值（或为空）而模型属于其他模板时显示「切换」，接口属于某模板而模型属于其他模板时显示「改用默认模型」，不匹配时保存被拦截；引导页默认模板改为 DeepSeek，模型输入框 `change` 时按模型名自动切换模板（保留用户输入的模型名）。
 - **输出截断与 max_tokens（v0.1.7）**：`DEFAULT_CONFIG.version=4`、`llm.maxTokens=4096`；`mergeConfig` 对 version<4 且 maxTokens 仍为 1024 的配置迁移为 4096（其他值保留）。`streamChat` 的请求体构造改为按参数开关组装：遇到 400 拒绝 `temperature` 或 `max_tokens`/`max_completion_tokens` 时分别去掉对应参数重试（循环最多各一次）；`maxTokens=0` 时不发送 `max_tokens`（`promptBudget` 以 4096 预留输出预算）。截断警告附「调大 max_tokens」按钮打开设置页。
 - **关闭保存、图标输入与模型整理导出（v0.1.8）**：移除 `ui.closeBehavior` 及面板确认弹窗，点击 ✕ / 悬浮球只调用 `closePanel()` 收起面板，会话自动保存，删除仅经会话栏「删除」按钮（`del-conv` 的 `window.confirm`）；`mergeConfig` 加载旧配置时剔除残留的 `closeBehavior`。图片与语音输入按钮改为 16px 内联 SVG 图标按钮（保留中文 `title`/`aria-label`；语音激活时切换停止方块图标与 `.sc-active`）。导出按钮改为 RPC `sessions.exportMarkdown`：worker 用 `src/background/exportdoc.ts` 的 `buildExportMessages` 取最近消息按 24000 字符预算拼装整理提示词（单条上限 3000 字符，超出标「更早的消息已省略」），调用 `streamChat` 生成文档并经 `stripMarkdownFence` 去掉整体围栏后返回，内容脚本 `downloadText` 下载 `sightchat-<标题>-<日期>.md`；导出期间停用按钮显示「整理中…」，失败 toast「导出失败：…」。
+- **简约改版、隐藏注入统计与可调整面板（v0.1.9）**：记忆管理页移除全部删除入口（删除会话/清空记忆/单条删除/重置画像），删除统一在对话面板执行；对话区不再渲染 `injected` 统计与 `reasoning` 原文，思考中显示 `THINKING_PHRASES` 轮换过场（2.4s 切换，`streamingInner` 在无正文时渲染 `.sc-thinking`）。面板改为黑白灰 ChatGPT 风格；`.sc-resize` 右下角手柄以 Pointer Events 调整宽高，`clampPanelSize` 限制在 340×360 与视口减 24px 之间，尺寸存 `chrome.storage.local` 的 `sightchat.panel`。
