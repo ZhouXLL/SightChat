@@ -1,0 +1,15 @@
+node_modules/
+dist/
+release/
+*.zip
+.env
+.env.*
+*.key
+.workbuddy/
+coverage/
+.DS_Store
+Thumbs.db
+*.log
+.vscode/*
+!.vscode/extensions.json
+.idea/

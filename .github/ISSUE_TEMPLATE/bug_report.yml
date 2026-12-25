@@ -1,0 +1,50 @@
+name: Bug report
+description: 报告一个问题或异常行为
+title: '[Bug] '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请确认没有在 Issue 中粘贴你的 API Key。
+  - type: textarea
+    id: what
+    attributes:
+      label: 问题描述
+      description: 发生了什么？你期望发生什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开某网页，划选文字…
+        2. 发送消息…
+        3. 看到…
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 扩展版本
+      placeholder: '例如 0.1.0（设置页右上角可见）'
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: 浏览器与版本
+      placeholder: '例如 Chrome 131 / Edge 131'
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: 使用的模型服务商 / 模型名称（不要填 Key）
+  - type: textarea
+    id: console
+    attributes:
+      label: 控制台报错（可选）
+      description: service worker 或页面控制台的报错信息（请先去掉敏感信息）
+      render: text

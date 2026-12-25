@@ -1,0 +1,141 @@
+# SightChat
+
+> BYOK 网页划词 AI 对话 Chrome 扩展 — 本地记忆、零后端、数据不出浏览器。
+
+SightChat 是一款基于 Manifest V3 的浏览器扩展：在任意网页划词、提问、对话。所有大模型与 Embedding 密钥由你自己填写，插件**没有后端服务**，对话、长期记忆、向量和用户画像全部保存在你的浏览器本地。
+
+[English README](./README.en.md)
+
+## 功能特性
+
+- **划词即问**：鼠标左键划选网页文本，自动带入对话上下文（输入框 / 文本域内不误触发）。
+- **多会话隔离**：支持多个会话，**每个会话的消息、摘要、长期记忆、用户画像完全独立**；删除会话会同时删除它的全部记忆。
+- **三层记忆**：最近 10 轮短期记忆 + 会话摘要；异步抽取的长期记忆（向量检索，带相似度阈值、时间衰减、去重合并）；增量更新的用户画像。
+- **流式对话 + Markdown**：SSE 流式输出，白名单过滤渲染 Markdown（防 XSS）；回答下方显示本次注入的记忆条数与 token 估算，可审计。
+- **图片输入**：粘贴或上传图片（自动压缩到长边 1536），按 OpenAI 多模态格式发送；会自动提示模型是否支持图片。
+- **语音输入**：浏览器 Web Speech API 语音转文字，不经过大模型。
+- **导出**：当前会话可导出为标准 Markdown；记忆可导出 / 导入 JSON 备份。
+- **零配置可用**：内置常见服务商模板，3 步完成配置；本地 Embedding 模型（transformers.js）在浏览器内运行，无需额外 Key。
+
+## 安装
+
+### 方式一：下载 Release（推荐，开箱即用）
+
+1. 打开仓库的 [Releases](../../releases) 页面，下载最新版本 `sightchat-vX.Y.Z.zip` 并解压。
+2. 在 Chrome / Edge 地址栏输入 `chrome://extensions`（Edge 为 `edge://extensions`），打开右上角「开发者模式」。
+3. 点击「加载已解压的扩展程序」，选择解压后的文件夹。
+4. 扩展图标出现在工具栏后，即可进入下一步。
+
+### 方式二：从源码构建
+
+```bash
+git clone https://github.com/<your-name>/SightChat.git
+cd SightChat
+npm install
+npm run build        # 产物在 dist/
+```
+
+然后在 `chrome://extensions` →「加载已解压的扩展程序」选择 `dist/` 目录。
+
+## 快速开始（3 步）
+
+1. 首次安装会自动打开**引导页**（也可以在设置页的「引导」重新进入）：选择服务商模板（OpenAI / DeepSeek / 硅基流动 / 智谱 GLM / Kimi / Ollama 本地 / 自定义），粘贴你的 API Key，点「测试连接」。
+2. **Embedding**：默认使用本地轻量模型（首次使用自动下载约 23MB，无需 Key）；也可以改成自己的 Embedding API。
+3. 勾选隐私说明，点击「完成并开始使用」。
+
+之后在任意网页右侧边缘会出现悬浮圆球：悬停滑出、点击打开面板；划选网页文本即可带入上下文。
+
+## 配置说明
+
+| 配置                    | 说明                                                                                                                        |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 接口地址（Base URL）    | OpenAI 兼容地址，例如 `https://api.openai.com/v1`。会自动补全 `/v1/chat/completions`，不用手写完整路径。                    |
+| API Key                 | 只保存在本机 `chrome.storage.local`，只在后台 service worker 中使用，不会出现在日志或导出文件中。                           |
+| 模型名称                | 内置常见模型的上下文窗口与图片能力表；未知模型按 8k 保守估算。                                                              |
+| 系统提示词              | 可自由修改。                                                                                                                |
+| 上下文窗口 / max_tokens | 发送前按「窗口 − max_tokens − 15% 余量」裁剪上下文：先截断划选原文，再丢低相似度记忆，最后丢最旧轮次（始终保留最近 2 轮）。 |
+| Embedding（本地）       | transformers.js 在 offscreen 文档中运行；国内网络可在设置里填写镜像 `https://hf-mirror.com`。                               |
+| Embedding（API）        | 填接口地址、Key、模型名即可。切换模型后需要重建向量（旧向量按模型隔离，不会被错误比对）。                                   |
+| 抽取频率                | 默认每 2 轮在后台抽取一次记忆，可关闭或改为手动「整理待处理记忆」。                                                         |
+
+## 权限说明
+
+| 权限                                         | 为什么需要                                                                   |
+| -------------------------------------------- | ---------------------------------------------------------------------------- |
+| `storage`                                    | 保存你的配置与偏好（`chrome.storage.local`）。                               |
+| `offscreen`                                  | 本地 Embedding 模型（ONNX/WASM）需要页面上下文，不能跑在 service worker 里。 |
+| `unlimitedStorage`                           | 长期记忆、向量与图片存在 IndexedDB，需要足够配额。                           |
+| `contextMenus`                               | 右键菜单「用 SightChat 提问所选文本」。                                      |
+| `http://*/*` `https://*/*`（可选 host 权限） | 仅在你填写并确认模型接口地址后，按域名动态申请，用于后台转发请求。           |
+| 页面注入                                     | 在 http/https 网页渲染悬浮球与聊天面板（Shadow DOM）。                       |
+
+不申请 `tabs`、`webRequest`、`cookies`、`history` 等任何与功能无关的权限。
+
+## 隐私
+
+**SightChat 不收集、不上传你的 API Key、对话、记忆向量。** 完整说明见 [PRIVACY.md](./PRIVACY.md)。
+
+- 配置在 `chrome.storage.local`；会话、消息、记忆、向量、画像、图片、任务在 IndexedDB（数据库名 `sightchat`）。
+- 外部请求只有三类：你配置的模型 API、本地 Embedding 模型下载、浏览器内置语音识别。
+- 清除浏览器扩展数据 / 在设置页点「重置全部数据」会删除全部本地记忆与配置。
+- 本地 Embedding 模型首次使用需要从 HuggingFace（或你填写的镜像）下载模型文件。
+
+## 架构与数据流
+
+```
+网页（content script · Shadow DOM 面板）
+   │  chrome.runtime.connect  Port（流式 delta / meta / done / error / jobs）
+   ▼
+background service worker（唯一的外部请求出口）
+   ├─ IndexedDB（会话 / 消息 / 记忆 / 向量 / 画像 / 附件 / 任务）
+   ├─ LLM 流式请求（OpenAI 兼容 SSE）
+   ├─ Embedding：API 请求 或 → offscreen document（transformers.js）
+   └─ 串行任务队列（记忆抽取 / 增量摘要，写入 jobs 表，SW 重启后恢复）
+```
+
+- 记忆按会话隔离：所有表都带 `conversationId`；召回只在当前会话的记忆集合内做暴力余弦检索。
+- 删除会话：中止进行中的生成 → 取消任务 → 单事务删除 6 张表 → 启动时孤儿清理兜底。
+- MV3 service worker 约 30 秒空闲即被回收：任务先落 IndexedDB 再执行，SW 每次启动都会重扫未完成任务（`src/background/queue.ts`、`src/background/index.ts` 中有注释说明）。
+
+更完整的设计见 [docs/SPEC.md](./docs/SPEC.md)。
+
+## 本地开发
+
+```bash
+npm install
+npm run dev         # 构建（开发模式）
+npm run build       # 构建到 dist/
+npm run typecheck   # tsc --noEmit
+npm run lint        # ESLint
+npm run test        # Vitest 单元测试
+npm run verify      # typecheck + lint + test + build（提交前必跑）
+npm run zip         # 打包 dist 为 release/sightchat-vX.Y.Z.zip
+npm run icons       # 重新生成扩展图标 PNG
+```
+
+目录结构：
+
+```
+src/
+  background/   service worker：RPC、LLM 流式、embedding 代理、串行队列
+  content/      Shadow DOM 面板、划词、图片、语音、导出
+  offscreen/    本地 transformers.js embedding
+  options/      设置 / 引导 / 记忆管理页面
+  memory/       抽取、召回、上下文组装、画像
+  storage/      IndexedDB 封装与配置读写
+  shared/       类型、协议、URL 规范化、token 估算、Markdown 安全渲染
+tests/          单元测试（vitest）
+scripts/        构建、打包、图标生成脚本
+```
+
+## 贡献
+
+欢迎提交 Issue 与 PR。提交前请阅读 [CONTRIBUTING.md](./CONTRIBUTING.md) 并确保 `npm run verify` 通过。
+
+## 安全
+
+发现安全问题时请按 [SECURITY.md](./SECURITY.md) 私下披露，不要直接公开 Issue。
+
+## License
+
+[MIT](./LICENSE)

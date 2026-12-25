@@ -1,0 +1,596 @@
+import {
+  MAX_SELECTION_CHARS,
+  MIN_KEEP_ROUNDS,
+  PORT_NAME,
+  PROFILE_MERGE_EVERY_ROUNDS,
+  SHORT_TERM_ROUNDS,
+  TEST_TIMEOUT_MS,
+} from '../shared/constants';
+import { ApiError, errorInfo } from '../shared/errors';
+import { newId, now } from '../shared/ids';
+import { lookupModel } from '../shared/models';
+import {
+  isRpcRequest,
+  type PortChatMessage,
+  type PortClientMessage,
+  type PortServerMessage,
+  type RpcRequest,
+  type RpcResponse,
+} from '../shared/protocol';
+import { estimateTokens } from '../shared/tokens';
+import type {
+  AppConfig,
+  AssetRecord,
+  Conversation,
+  JobPayload,
+  Message,
+  SessionsDetail,
+} from '../shared/types';
+import { assembleContext, roundsFromMessages } from '../memory/assemble';
+import { rankMemories, type ScoredMemory } from '../memory/recall';
+import { embeddingReady, hasLlm, loadConfig, saveConfig, toPublicConfig } from '../storage/config';
+import {
+  addMessage,
+  cancelJobsForConversation,
+  cleanupOrphans,
+  countPendingJobs,
+  createConversation,
+  deleteConversationCascade,
+  getAsset,
+  getConversation,
+  getMessages,
+  getProfile,
+  listConversations,
+  listJobsByStatus,
+  listMemories,
+  patchConversation,
+  putAsset,
+  putJob,
+  putMemory,
+  refreshMemoryCount,
+  renameConversation,
+} from '../storage/repo';
+import { embedTexts } from './embedding';
+import {
+  looksLikeContextOverflow,
+  looksLikeImageRejection,
+  streamChat,
+  type WireMessage,
+  type WirePart,
+} from './llm';
+import { enqueueJob, kickQueue, setJobNotifier } from './queue';
+
+/* ----------------------------- runtime state ------------------------------- */
+
+const ports = new Set<chrome.runtime.Port>();
+
+interface ActiveRun {
+  conversationId: string;
+  controller: AbortController;
+}
+/** runId → active generation; also used to abort everything belonging to a deleted session. */
+const runs = new Map<string, ActiveRun>();
+
+function post(port: chrome.runtime.Port, message: PortServerMessage): void {
+  try {
+    port.postMessage(message);
+  } catch {
+    /* port was closed by the page */
+  }
+}
+
+function broadcastJobs(conversationId: string, pending: number): void {
+  for (const port of ports) post(port, { t: 'jobs', conversationId, pending });
+}
+
+setJobNotifier((conversationId, pending) => broadcastJobs(conversationId, pending));
+
+/* --------------------------------- helpers ---------------------------------- */
+
+async function blobToDataUrl(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return `data:${blob.type || 'image/jpeg'};base64,${btoa(binary)}`;
+}
+
+function dataUrlToBlob(dataUrl: string): { blob: Blob; mime: string } {
+  const comma = dataUrl.indexOf(',');
+  if (comma < 0) throw new ApiError('bad_data_url', '图片数据格式无效');
+  const head = dataUrl.slice(0, comma);
+  const mime = /data:([^;]+)/.exec(head)?.[1] ?? 'image/jpeg';
+  const bin = atob(dataUrl.slice(comma + 1));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { blob: new Blob([bytes], { type: mime }), mime };
+}
+
+async function loadImageParts(ids: string[]): Promise<WirePart[]> {
+  const parts: WirePart[] = [];
+  for (const id of ids) {
+    const asset = await getAsset(id);
+    if (!asset) continue;
+    parts.push({ type: 'image_url', image_url: { url: await blobToDataUrl(asset.blob) } });
+  }
+  return parts;
+}
+
+/* -------------------------------- session ops ------------------------------- */
+
+/**
+ * Delete a session with full cascade:
+ *   abort its in-flight runs → cancel its jobs → single-transaction delete of
+ *   all six stores → notify UIs. Job writers re-check that the session still
+ *   exists, so a late extraction can never resurrect deleted memories.
+ */
+async function deleteSession(id: string): Promise<{ deleted: boolean }> {
+  for (const [runId, run] of [...runs.entries()]) {
+    if (run.conversationId === id) {
+      run.controller.abort();
+      runs.delete(runId);
+    }
+  }
+  await cancelJobsForConversation(id);
+  const deleted = await deleteConversationCascade(id);
+  console.info(`[sightchat] session deleted: ${deleted.messages} messages, ${deleted.memories} memories`);
+  broadcastJobs(id, 0);
+  return { deleted: true };
+}
+
+/* --------------------------------- chat flow -------------------------------- */
+
+async function handleChat(port: chrome.runtime.Port, msg: PortChatMessage): Promise<void> {
+  const { runId, conversationId } = msg;
+  const controller = new AbortController();
+  runs.set(runId, { conversationId, controller });
+
+  try {
+    const config = await loadConfig();
+    if (!hasLlm(config)) {
+      post(port, {
+        t: 'error',
+        runId,
+        code: 'not_configured',
+        message: '尚未完成模型配置，请先到设置页填写接口地址、密钥与模型。',
+      });
+      return;
+    }
+    const convBefore = await getConversation(conversationId);
+    if (!convBefore) {
+      post(port, { t: 'error', runId, code: 'no_conversation', message: '会话不存在，请新建会话后再发送' });
+      return;
+    }
+
+    const messages = await getMessages(conversationId);
+    const profile = (await getProfile(conversationId)) ?? null;
+    const nextRound = messages.reduce((max, m) => Math.max(max, m.round), 0) + 1;
+
+    // Recall runs only inside this conversation's memory set. Embedding
+    // failure must never block the chat itself.
+    let memories: ScoredMemory[] = [];
+    if (embeddingReady(config)) {
+      try {
+        const pool = await listMemories(conversationId);
+        if (pool.length > 0) {
+          const queryText = [msg.selection.slice(0, 400), msg.text].filter(Boolean).join('\n');
+          const embedded = await embedTexts(
+            config.embedding,
+            [queryText],
+            AbortSignal.timeout(TEST_TIMEOUT_MS),
+          );
+          memories = rankMemories(pool, embedded.vectors[0], {
+            model: embedded.model,
+            dim: embedded.dim,
+          });
+        }
+      } catch (err) {
+        console.warn('[sightchat] recall failed; continuing without memories', err);
+      }
+    }
+
+    let history = roundsFromMessages(messages, SHORT_TERM_ROUNDS);
+    let recallList = memories;
+    let contextWindow =
+      config.llm.contextWindow > 0 ? config.llm.contextWindow : lookupModel(config.llm.model).contextWindow;
+    const imageParts = await loadImageParts(msg.assetIds);
+    let includeImages = imageParts.length > 0;
+
+    type Assembled = ReturnType<typeof assembleContext>;
+    let assembledOut: Assembled | null = null;
+
+    /**
+     * One request attempt: assemble within the current budget, send, stream.
+     * Keeps assembling separate so the 400 fallbacks below can shrink the
+     * prompt (drop memories, then history) or drop images and try again.
+     */
+    const runAttempt = async (): Promise<{ text: string; reasoning: string; finishReason: string }> => {
+      const assembled = assembleContext({
+        systemPrompt: config.systemPrompt,
+        profile,
+        memories: recallList,
+        summary: convBefore.summary,
+        selection: msg.selection,
+        history,
+        userText: msg.text,
+        imageCount: includeImages ? imageParts.length : 0,
+        contextWindow,
+        maxTokens: config.llm.maxTokens,
+      });
+      assembledOut = assembled;
+      post(port, { t: 'meta', runId, meta: assembled.meta });
+
+      const wire: WireMessage[] = [{ role: 'system', content: assembled.systemText }];
+      for (const r of assembled.history) {
+        wire.push({ role: 'user', content: r.user });
+        wire.push({ role: 'assistant', content: r.assistant });
+      }
+      const userText = [assembled.selectionText, assembled.userText].filter(Boolean).join('\n\n');
+      if (includeImages && imageParts.length > 0) {
+        wire.push({ role: 'user', content: [{ type: 'text', text: userText }, ...imageParts] });
+      } else {
+        wire.push({ role: 'user', content: userText });
+      }
+
+      let text = '';
+      let reasoning = '';
+      const result = await streamChat(config.llm, wire, controller.signal, (delta) => {
+        if (delta.text) text += delta.text;
+        if (delta.reasoning) reasoning += delta.reasoning;
+        post(port, { t: 'delta', runId, text: delta.text, reasoning: delta.reasoning });
+      });
+      return { text, reasoning, finishReason: result.finishReason };
+    };
+
+    let streamedText = '';
+    let streamedReasoning = '';
+    let finishReason = 'stop';
+    let aborted = false;
+    let notice = '';
+    let contextRetried = false;
+    let imageRetried = false;
+
+    for (;;) {
+      try {
+        const out = await runAttempt();
+        streamedText = out.text;
+        streamedReasoning = out.reasoning;
+        finishReason = out.finishReason;
+        break;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          aborted = true;
+          finishReason = 'aborted';
+          break;
+        }
+        const isHttp400 = err instanceof ApiError && err.code === 'http_400';
+        const detail = err instanceof Error ? err.message : '';
+        // 400 + context overflow: prune memories first, then history, shrink the budget, retry once.
+        if (isHttp400 && !contextRetried && looksLikeContextOverflow(detail)) {
+          contextRetried = true;
+          if (recallList.length > 0) recallList = [];
+          else if (history.length > MIN_KEEP_ROUNDS) history = history.slice(-MIN_KEEP_ROUNDS);
+          contextWindow = Math.max(2048, Math.floor(contextWindow * 0.6));
+          notice = '请求超出模型上下文上限，已自动压缩记忆与历史后重试一次。';
+          continue;
+        }
+        // 400 + image parts rejected: drop the images, retry once, tell the user why.
+        if (isHttp400 && !imageRetried && includeImages && looksLikeImageRejection(detail)) {
+          imageRetried = true;
+          includeImages = false;
+          notice = '当前模型似乎不支持图片输入，已去掉图片重试；请到设置页确认该模型的视觉能力。';
+          continue;
+        }
+        throw err;
+      }
+    }
+    if (!assembledOut) throw new ApiError('assemble_failed', '上下文组装失败');
+    const meta = (assembledOut as Assembled).meta;
+
+    let assistantMessageId = '';
+    if (!aborted || streamedText.trim().length > 0) {
+      const convNow = await getConversation(conversationId);
+      if (convNow) {
+        const t = now();
+        const userMsg: Message = {
+          id: newId('msg'),
+          conversationId,
+          round: nextRound,
+          role: 'user',
+          content: msg.text,
+          assets: [...msg.assetIds],
+          tokens: estimateTokens(msg.text) + meta.selectionTokens,
+          createdAt: t,
+          injected: meta,
+        };
+        assistantMessageId = newId('msg');
+        const assistantMsg: Message = {
+          id: assistantMessageId,
+          conversationId,
+          round: nextRound,
+          role: 'assistant',
+          content: streamedText,
+          reasoning: streamedReasoning || undefined,
+          assets: [],
+          tokens: estimateTokens(streamedText),
+          createdAt: t + 1,
+          finishReason,
+          truncated: finishReason === 'length',
+        };
+        await addMessage(userMsg);
+        await addMessage(assistantMsg);
+
+        const patch: Partial<Conversation> = {
+          messageCount: (convNow.messageCount ?? 0) + 2,
+          updatedAt: now(),
+        };
+        if (convNow.title === '新会话' && nextRound === 1) {
+          patch.title = msg.text.trim().slice(0, 20) || '新会话';
+        }
+        await patchConversation(conversationId, patch);
+
+        await scheduleFollowUps(config, conversationId, nextRound, msg, streamedText);
+      }
+    }
+
+    post(port, {
+      t: 'done',
+      runId,
+      finishReason,
+      aborted,
+      truncated: finishReason === 'length',
+      assistantMessageId,
+      notice: notice || undefined,
+    });
+  } catch (err) {
+    const info = errorInfo(err);
+    post(port, { t: 'error', runId, code: info.code, message: info.message });
+  } finally {
+    runs.delete(runId);
+  }
+}
+
+/** After a completed round: enqueue incremental summary + memory extraction jobs. */
+async function scheduleFollowUps(
+  config: AppConfig,
+  conversationId: string,
+  round: number,
+  msg: PortChatMessage,
+  assistantText: string,
+): Promise<void> {
+  const conv = await getConversation(conversationId);
+  if (!conv) return;
+
+  // Incremental summary once rounds slide out of the 10-round window.
+  if (config.ui.summaryEnabled && round > SHORT_TERM_ROUNDS) {
+    const fromRound = conv.summaryThroughRound + 1;
+    const toRound = round - SHORT_TERM_ROUNDS;
+    if (toRound >= fromRound) {
+      await enqueueJob({ conversationId, type: 'summary', payload: { fromRound, toRound } });
+    }
+  }
+
+  // Memory extraction: every N rounds. The job row is written to IndexedDB
+  // BEFORE any network call so a killed service worker can resume it later.
+  const every = Math.max(1, Math.floor(config.ui.extractEveryN));
+  if (embeddingReady(config) && round % every === 0 && assistantText.trim().length > 0) {
+    const payload: JobPayload = {
+      round,
+      userText: msg.text,
+      assistantText,
+      selection: msg.selection,
+    };
+    await enqueueJob({ conversationId, type: 'extract', payload });
+  }
+
+  // Profile maintenance: every PROFILE_MERGE_EVERY_ROUNDS rounds, ask the model
+  // to merge / compress the structured profile fields in one pass.
+  if (assistantText.trim().length > 0 && round % PROFILE_MERGE_EVERY_ROUNDS === 0) {
+    await enqueueJob({ conversationId, type: 'profile', payload: { round } });
+  }
+
+  broadcastJobs(conversationId, await countPendingJobs(conversationId));
+  if (config.ui.autoExtract) kickQueue();
+}
+
+/* ---------------------------------- RPC ------------------------------------- */
+
+async function handleRpc(req: RpcRequest): Promise<unknown> {
+  switch (req.rpc) {
+    case 'config.public':
+      return toPublicConfig(await loadConfig());
+    case 'ui.set': {
+      const config = await loadConfig();
+      config.ui = { ...config.ui, ...req.args.patch };
+      await saveConfig(config);
+      return toPublicConfig(config);
+    }
+    case 'memories.reembed': {
+      const conv = await getConversation(req.args.conversationId);
+      if (!conv) throw new ApiError('not_found', '会话不存在');
+      const config = await loadConfig();
+      const expectedModel =
+        config.embedding.provider === 'local' ? config.embedding.localModel : config.embedding.model;
+      const mems = await listMemories(conv.id);
+      const stale = mems.filter((m) => !m.vector || m.vector.length === 0 || m.model !== expectedModel);
+      let updated = 0;
+      for (let i = 0; i < stale.length; i += 16) {
+        const batch = stale.slice(i, i + 16);
+        const res = await embedTexts(
+          config.embedding,
+          batch.map((m) => m.text),
+          AbortSignal.timeout(TEST_TIMEOUT_MS),
+        );
+        for (let j = 0; j < batch.length; j++) {
+          const vector = res.vectors[j];
+          if (!vector) continue;
+          batch[j].vector = vector;
+          batch[j].model = res.model;
+          batch[j].dim = res.dim;
+          batch[j].updatedAt = now();
+          await putMemory(batch[j]);
+          updated++;
+        }
+      }
+      await refreshMemoryCount(conv.id);
+      return { updated, skipped: mems.length - stale.length };
+    }
+    case 'sessions.list':
+      return listConversations();
+    case 'sessions.create':
+      return createConversation(req.args);
+    case 'sessions.rename':
+      return renameConversation(req.args.id, req.args.title);
+    case 'sessions.delete':
+      return deleteSession(req.args.id);
+    case 'sessions.messages':
+      return getMessages(req.args.id);
+    case 'sessions.detail': {
+      const conv = await getConversation(req.args.id);
+      if (!conv) throw new ApiError('not_found', '会话不存在');
+      const [messages, profile, pending] = await Promise.all([
+        getMessages(conv.id),
+        getProfile(conv.id),
+        countPendingJobs(conv.id),
+      ]);
+      const detail: SessionsDetail = {
+        conversation: conv,
+        messages,
+        profile: profile ?? null,
+        pendingJobs: pending,
+      };
+      return detail;
+    }
+    case 'assets.put': {
+      const { blob, mime } = dataUrlToBlob(req.args.dataUrl);
+      const id = newId('asset');
+      const record: AssetRecord = {
+        id,
+        conversationId: req.args.conversationId,
+        blob,
+        mime,
+        width: req.args.width,
+        height: req.args.height,
+        bytes: blob.size,
+        createdAt: now(),
+      };
+      await putAsset(record);
+      return { id };
+    }
+    case 'assets.get': {
+      const out: Array<{ id: string; dataUrl: string }> = [];
+      for (const id of req.args.ids) {
+        const asset = await getAsset(id);
+        if (asset) out.push({ id, dataUrl: await blobToDataUrl(asset.blob) });
+      }
+      return out;
+    }
+    case 'jobs.pending':
+      return { pending: await countPendingJobs(req.args.conversationId) };
+    case 'jobs.run': {
+      const pending = await countPendingJobs(req.args.conversationId);
+      kickQueue();
+      return { ran: pending };
+    }
+    case 'test.llm': {
+      const config = await loadConfig();
+      const started = Date.now();
+      const result = await streamChat(
+        config.llm,
+        [{ role: 'user', content: '请只回复：OK' }],
+        AbortSignal.timeout(TEST_TIMEOUT_MS),
+        () => {},
+      );
+      return { latencyMs: Date.now() - started, reply: result.text.slice(0, 60), model: config.llm.model };
+    }
+    case 'test.embedding': {
+      const config = await loadConfig();
+      const started = Date.now();
+      const res = await embedTexts(
+        config.embedding,
+        ['SightChat embedding test'],
+        AbortSignal.timeout(TEST_TIMEOUT_MS),
+      );
+      return { latencyMs: Date.now() - started, dim: res.dim, model: res.model };
+    }
+  }
+}
+
+/* ------------------------------ event wiring -------------------------------- */
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== PORT_NAME) return;
+  ports.add(port);
+  port.onDisconnect.addListener(() => ports.delete(port));
+  port.onMessage.addListener((message: PortClientMessage) => {
+    if (!message || typeof message !== 'object') return;
+    if (message.t === 'chat') void handleChat(port, message);
+    else if (message.t === 'abort') runs.get(message.runId)?.controller.abort();
+  });
+});
+
+chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
+  if (!isRpcRequest(message)) return undefined;
+  handleRpc(message).then(
+    (data) => sendResponse({ ok: true, data } satisfies RpcResponse),
+    (err: unknown) => sendResponse({ ok: false, error: errorInfo(err) } satisfies RpcResponse),
+  );
+  return true;
+});
+
+chrome.action.onClicked.addListener(() => {
+  void chrome.tabs.create({ url: chrome.runtime.getURL('options.html') });
+});
+
+chrome.runtime.onInstalled.addListener((details) => {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: 'sightchat-ask-selection',
+      title: '用 SightChat 提问所选文本',
+      contexts: ['selection'],
+    });
+  });
+  if (details.reason === 'install') {
+    void chrome.tabs.create({ url: chrome.runtime.getURL('options.html#/welcome') });
+  }
+});
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId !== 'sightchat-ask-selection') return;
+  const text = (info.selectionText ?? '').slice(0, MAX_SELECTION_CHARS);
+  if (tab?.id != null && text) {
+    void chrome.tabs.sendMessage(tab.id, { t: 'contextMenuAsk', text }).catch(() => {
+      /* no content script on this page */
+    });
+  }
+});
+
+/**
+ * Boot: runs every time the service worker wakes up.
+ *  1) sweep orphan rows (crash residue from interrupted deletes)
+ *  2) reset jobs left in `running` (the SW died mid-job → resume them)
+ *  3) kick the serial queue when auto-extraction is enabled
+ *
+ * NOTE: MV3 service workers are killed after ~30s idle. Anything not persisted
+ * as a `jobs` row before the network call would be lost — that is exactly why
+ * enqueueJob() writes to IndexedDB first and this function re-drains on boot.
+ */
+async function bootstrap(): Promise<void> {
+  try {
+    await cleanupOrphans();
+    const stuck = await listJobsByStatus('running');
+    for (const job of stuck) {
+      job.status = 'pending';
+      job.updatedAt = now();
+      await putJob(job);
+    }
+    const config = await loadConfig();
+    if (config.ui.autoExtract) kickQueue();
+  } catch (err) {
+    console.warn('[sightchat] bootstrap failed', err);
+  }
+}
+
+void bootstrap();

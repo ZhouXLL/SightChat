@@ -1,0 +1,22 @@
+# Changelog
+
+本文件记录 SightChat 的重要变更，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-25
+
+### Added
+
+- Manifest V3 扩展基础：悬浮圆球 + Shadow DOM 聊天面板、划词预填、流式对话、Markdown 安全渲染。
+- 多会话与隔离：会话列表、新建 / 重命名 / 删除；消息、摘要、长期记忆、画像、附件、任务全部按 `conversationId` 隔离；删除会话单事务级联删除。
+- 记忆架构：10 轮短期窗口 + 增量摘要；每 N 轮异步抽取长期记忆（JSON 容错、prompt injection 过滤、去重合并、相似度阈值 + 时间衰减召回、模型/维度锁定）；画像增量 patch，每 20 轮做一次画像合并压缩。
+- 上下文组装与 token 裁剪：划选原文 → 长期记忆 → 历史轮次 → 画像/摘要的裁剪优先级。
+- 容错兜底：HTTP 400 时识别「模型不支持图片」并去图重试、「超出上下文」并压缩记忆/历史后重试，均通过 `notice` 提示用户。
+- 记忆管理面板：按会话查看，搜索 / 标签筛选 / 分页列表，画像手动编辑与重置，单条删除、清空会话记忆、备份 JSON 导入导出。
+- 模型配置：OpenAI 兼容 LLM、Embedding API 或本地 transformers.js（offscreen）；base URL 规范化；连接测试；切换 Embedding 模型后提示并重建全部记忆向量。
+- 输入能力：图片粘贴 / 上传（压缩到 1536px，`assetId` 存储）、Web Speech API 语音转文字。
+- 导出：当前会话 Markdown、记忆备份 JSON 导入导出。
+- 首次引导（3 步）、provider 模板、模型能力表。
+- MV3 service worker 回收容错：`jobs` 表持久化任务、启动重扫、孤儿清理。
+- 开源工程规范：README（中/英）、PRIVACY、CONTRIBUTING、SECURITY、CHANGELOG、CI / Release workflow、Issue / PR 模板、单元测试。

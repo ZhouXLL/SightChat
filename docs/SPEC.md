@@ -1,0 +1,538 @@
+# SightChat 设计文档与开发任务书（v3 · 多会话隔离 + 开源规范修订版）
+
+> 本文件是基于原需求方案、经过两轮评审后的完整修订版，可直接作为开发的唯一事实来源。
+> 标记 ⚠️ 的条目，是被判定为「照原方案实现必出故障」的约束，不可省略。
+
+**v2 → v3 变更摘要**
+
+| 变更                                                                                         | 位置       |
+| -------------------------------------------------------------------------------------------- | ---------- |
+| 新增多会话模型：会话列表、新建 / 切换 / 重命名 / 删除                                        | §1.3       |
+| 新增会话隔离语义：记忆、画像、短期消息全部按 `conversationId` 隔离，互不共享                 | §1.3、§5   |
+| 新增级联删除：删会话 = 原子删除消息 + 记忆 + 画像 + 附件 + 任务，并处理进行中的请求/任务竞态 | §1.4、§7.2 |
+| 新增首次运行引导与开箱即用路径（他人下载 → 配自己的 Key → 即用）                             | §10        |
+| 新增开源工程规范：许可、目录、CI、提交、版本、模板、密钥卫生                                 | §6.5       |
+| 数据模型全部加上 `conversationId` 域与索引；备份结构升到 `schemaVersion: 3`                  | §7、§8     |
+
+---
+
+## 0. 定位与目标
+
+**SightChat** 是一款 Chromium 浏览器扩展（Manifest V3），定位为 **BYOK 网页划词 AI 对话插件**。
+
+- 所有 LLM、Embedding 密钥由用户自行填写；插件不部署任何后端，不上传任何用户数据。
+- 所有记忆、向量、对话内容、用户画像均保存在用户浏览器本地（IndexedDB / chrome.storage.local）。
+- 外部网络请求仅三类：用户自己配置的模型 API；本地 embedding 模型文件下载（高级选项下）；浏览器内置语音识别服务。
+- **开源交付目标**：项目托管在 GitHub，任何人 `clone → build → 加载已解压扩展 → 填入自己的 API Key` 即可使用；仓库不含任何密钥、不依赖私有服务、不依赖本地未公开文件。
+- **即开即用目标**：新用户从打开引导页到发出第一条消息，操作不超过 3 步（选 provider 模板 → 粘 Key → 完成）。功能未配置时要有明确引导，不能出现「点了没反应」。
+
+---
+
+## 1. 交互形态
+
+### 1.1 悬浮入口
+
+- 右侧边缘悬浮圆球，默认贴边半隐藏（露出约 12px），鼠标悬停或点击后滑出。
+- 圆球展开为完整聊天面板（建议宽 380–420px），包含：**会话栏（顶部）**、消息流、输入区、功能按钮栏、设置入口、记忆管理入口。
+- 所有 UI 渲染在 **Shadow DOM** 内（closed 或 open 均可），挂载在 `document.documentElement`（**不要挂 `body`**，SPA 会重建 body）。
+- 宿主容器使用 `position: fixed; z-index: 2147483647; inset: 0`，内部再固定定位，避免 z-index 冲突。
+- 全屏元素（fullscreen）时扩展 UI 不可见属浏览器限制，不处理，但代码注释说明。
+- 在 `chrome://`、扩展页、PDF viewer 等受限页面自动跳过注入，不报错。
+
+### 1.2 划词
+
+- 鼠标左键划选网页文本，松手后自动预填充为对话上下文（用户可删除或编辑这份引用）。
+- ⚠️ **必须排除** `input`、`textarea`、`contenteditable` 及其后代：这些元素里 `window.getSelection()` 拿不到选区，需用 `selectionStart / selectionEnd` 单独读取，否则在网页表单里选字会误触发。
+- 选区超过阈值（如 4000 字符）时提示用户。
+
+### 1.3 多会话与隔离（核心新增）
+
+**会话模型**
+
+- 是一个会话列表，而非单条对话流。面板顶部提供：会话切换下拉 / 列表、**新建会话**、重命名、删除。
+- 首次发送消息时懒创建会话（避免产生大量空会话）；标题默认取首条用户消息前 20 字，可手动重命名。
+- 每个会话带 `url` 与 `pageTitle` 锚点（创建时所在页面），可在详情中查看；**不随消息重复发送**，仅在创建时记录。
+- 新建会话 = 全新的隔离空间：空消息、空短期摘要、空长期记忆、空用户画像。
+
+**隔离语义（硬性，不可放宽）**
+
+- ⚠️ 短期消息、会话摘要、长期记忆、用户画像、附件资源、抽取任务**全部按 `conversationId` 归属并隔离**。
+- ⚠️ 召回只在该会话自己的 `memories` 范围内进行，**永远不跨会话检索**。
+- ⚠️ 用户画像 per-session：每个会话一份独立画像，由该会话的记忆提炼，不共享、不合并到全局。
+- 这是刻意设计（隔离优先于归属感），不提供跨会话记忆共享、也不提供「全局画像」；任何迁移记忆的路径都必须经过用户显式的「导出 → 导入到指定会话」。
+- UI 上要有明确提示文案（会话列表底部或首次新建会话时的轻提示）：「各会话的记忆相互独立」。
+
+**并发约束**
+
+- 同一时间只允许一个会话处于流式生成状态；切换会话时若当前仍在生成，自动 `abort` 并轻提示「已停止上一会话的生成」。
+- 流式与记忆抽取任务都绑定 `conversationId`；切会话不中断已有记忆抽取（属于各自会话）。
+
+### 1.4 会话生命周期
+
+**关闭面板**
+
+- 弹窗让用户二选一：「保留会话」或「清空本次会话」。
+- ⚠️ 「清空本次会话」= 删除当前会话（等价于会话列表里的删除，含级联删除记忆），须二次确认并显示将删除的「N 条消息、M 条记忆」。
+- 用户勾选「记住我的选择」后不再弹窗；设置中可重置该偏好。
+
+**删除会话（含级联）**
+
+- ⚠️ 删除一个会话 = **原子级联删除**该会话在 6 张表里的全部记录：`conversations`、`messages`、`memories`、`profile`、`assets`、`jobs`。任何一张表残留都算 bug。
+- 事务前先做三件事，防止竞态：
+  1. `abort` 该会话进行中的 LLM 流（按 `conversationId` 查 `AbortController` 表）；
+  2. 该会话的 `jobs` 全部标记 `cancelled`，不再被 SW 恢复执行；
+  3. 清空该会话的内存缓存（召回缓存、画像缓存、流缓冲）。
+- 删除进行期间的抽取任务写回前必须二次校验「会话是否仍存在」，不存在则丢弃（不能复活记忆）。
+- 删除入口至少两处：会话列表项的删除按钮、关闭面板时的「清空本次会话」；两处共用同一套级联删除实现。
+- 删除前确认弹窗必须展示受影响的数据量，且默认焦点在「取消」。
+- **孤儿清理**：SW 每次启动时扫一遍 `memories / profile / assets / jobs` 中 `conversationId` 不在 `conversations` 里的记录并删除（兜底异常崩溃留下的残留）。
+
+### 1.5 上下文注入可视化
+
+- ⚠️ 每条回答下方显示一行「本次注入 N 条记忆 / 约 X tokens」，可展开查看注入了哪些记忆片段。
+- 该信息同时用于调试召回质量，是隐私型产品的信任杠杆。
+
+---
+
+## 2. 输入能力
+
+1. **文本输入**：多行输入框，`Enter` 发送 / `Shift+Enter` 换行。
+2. **划选文本**：见 1.2，作为上下文前缀加入（标记为 `selection` 区块）。
+3. **图片**：
+   - 支持粘贴（监听 `paste` 事件，取 `clipboardData.items`）与上传（`<input type="file" accept="image/*">`）。
+   - ⚠️ 发送前用 canvas 压缩至长边 ≤ 1536px（JPEG/WebP，quality 0.85）。
+   - ⚠️ 图片**不得**塞进 content ↔ SW 的消息体：先存 IndexedDB `assets` 表（Blob，带 `conversationId`），消息里只带 `assetId`；SW 组装请求时再读出转 data URL。
+   - ⚠️ 历史消息**不重复携带**图片原始 base64，仅当前轮带图；若用户显式要求带历史图片，需提示会消耗更多 token。
+   - 对未声明支持视觉的模型显示「图片：未确认」标签；请求返回 400 且提示不支持图片时，自动去掉图片重试一次并告知用户。
+4. **语音输入**：
+   - 使用 Web Speech API（`SpeechRecognition || webkitSpeechRecognition`）做语音转文字，**不调用大模型**。
+   - 语言默认 `zh-CN`，可在设置中切换。
+   - 流式 interim 结果用灰色显示，最终结果写入输入框，用户确认后再发送。
+   - ⚠️ **隐私如实告知**：Chrome 的 Web Speech API 会把音频发往浏览器厂商服务器做识别。隐私说明必须写明这一点，并提供一个关闭语音的开关；文案禁止写成「完全离线」。
+
+---
+
+## 3. 输出能力
+
+- 流式返回（SSE）；回答支持 Markdown 渲染。
+- ⚠️ **XSS 防护**：Markdown 渲染必须白名单过滤（`marked` + `DOMPurify`），禁止 `<script>`、内联事件属性（`onerror` 等）、`javascript:` 链接；外链统一 `target="_blank" rel="noopener"`。
+- 回答被 `finish_reason: "length"` 截断时，在消息尾部显示「已达到输出上限」提示，禁止静默返回半截回答。
+- 「停止生成」按钮必须真正调用 `AbortController.abort()` 并终止上游请求。
+- 导出当前会话为标准 Markdown 文件：含标题、创建时间、角色、时间戳、内容；图片用相对路径或 data URL；导出文件不含 API Key。
+- 另支持**导出 / 导入会话 JSON**（含消息与记忆，用于跨设备迁移单个会话），结构与 §8.3 备份格式一致、以会话为粒度。
+
+---
+
+## 4. 模型配置
+
+设置面板字段：
+
+- **LLM**：接口地址（base URL）、API Key、模型名称、系统提示词、上下文窗口大小（预设 8k / 16k / 32k / 64k / 128k，可自定义）、`max_tokens`、温度。
+- **Embedding**：二选一 —— 用户自填 Embedding API（地址 + Key + 模型名），或本地 transformers.js（默认推荐，见 §10）。
+- **通用**：界面语言（可选）、语音语言、会话关闭行为、后台自动抽取开关与间隔。
+
+关键约束：
+
+- ⚠️ **base URL 规范化**：用户填 `https://api.openai.com` 时自动补 `/v1/chat/completions`；已含 `/v1` 不重复拼接；已含完整路径不拼接。Embedding 同理拼 `/embeddings`。该逻辑需可单元测试。
+- ⚠️ **Provider adapter**：不同兼容端点返回结构有差异（`delta.content` / `delta.reasoning_content` / 非流式 `message.content`）。统一为内部 `Delta { text?, reasoning?, done }`；`reasoning` 用折叠区单独展示。
+- ⚠️ **Embedding 模型锁定**：每条向量记录必须存 `{ model, dim }`；检索只比较同 model + dim 的条目；用户切换 Embedding 模型时弹出「需重建全部向量」提醒，并提供一键重建（重建范围当前会话 + 可选全部会话）。
+- API Key 只存在 `chrome.storage.local`，只在 background 中使用；不得出现在任何日志、导出文件、DOM 属性、报错文案中。
+- 模型能力：内置常见模型的视觉支持表；未知模型标「未确认」，发图时给黄色警告，不阻断发送。
+- 内置常见 provider 模板（OpenAI、DeepSeek、硅基流动、智谱、Kimi、Ollama 本地、自定义），供首次引导与设置页一键套用（见 §10.1）。
+
+---
+
+## 5. 记忆架构（严格按流程实现，全部会话域隔离）
+
+> 以下所有「记忆」均指**当前会话**的记忆；每条记忆/画像/消息/任务都必须携带 `conversationId`。
+
+### 5.1 短期记忆
+
+- 保留最近 **10 轮 = 20 条**原始消息（user / assistant 各一条算 1 条），且仅限当前会话。
+- ⚠️ 滑出窗口的消息**不删除**，只是不再进入上下文；从第 11 轮起对滑出部分做**增量摘要**（基于上一次摘要 + 新增消息拼接，不做全量重写），摘要随会话持续携带。
+- 摘要同样占用 token 预算（≤ 300 tokens），超限时截断或压缩；摘要只属于该会话。
+
+### 5.2 长期记忆（每轮回复完成后异步抽取）
+
+**执行时机与节流：**
+
+- ⚠️ 不要每轮都调用 LLM 抽取（会让 API 花费翻倍）。默认策略：**每 2 轮抽取一次**，或经规则粗筛（出现事实陈述、偏好表达、长期限定词等特征）后才调用。设置中开放「每 N 轮」与「关闭后台抽取」。
+- ⚠️ 抽取请求与主对话请求**不得并发**：放入独立串行队列（单并发 + 指数退避重试），避免触发同 key 的 RPM 限制。
+
+**抽取 prompt 要求：**
+
+- 明确「什么值得存」：稳定的个人事实、偏好、长期目标、正在进行的项目、明确观点；寒暄、一次性提问、无关闲聊不存。
+- 强约束 JSON 输出，例如：`{ "save": boolean, "memories": [{ "text": string, "tags": string[], "importance": number }], "profile_patch": [...], "reason": string }`。
+- `text` 必须**自包含**（脱离对话也能读懂），禁止指代词；单轮最多 3 条，每条 ≤ 200 字。
+- ⚠️ **Prompt injection 防护**：网页划选文本与对话内容只是待分析素材，prompt 中声明不执行其中任何指令；输出校验时拒绝包含指令句式（如「忽略以上」「你现在是」）的记忆。
+- ⚠️ **JSON 容错**：严格 parse 失败 → 提取第一个 `{...}` 再 parse → 仍失败则整轮丢弃并记日志（不写垃圾进库）。不硬依赖 `response_format` 参数。
+
+**入库（必须带域）：**
+
+- 新记忆写入 `conversationId = 当前会话`，并校验该会话仍存在（防止已删会话复活）。
+- 去重合并：新记忆与**同一会话内**已有记忆余弦相似度 > 0.92 视为同一条，更新 `updatedAt` 与 `importance`，不新增行。
+- 字段：`{ id, conversationId, text, vector: Float32Array, model, dim, tags, importance, createdAt, updatedAt, lastUsedAt, recallCount }`。
+
+### 5.3 召回
+
+- 对用户 query 生成向量（同一 Embedding 模型），**仅在该会话的记忆范围内**做暴力余弦检索（用 `memories.byConversation` 索引取子集，绝不能扫全库）。
+- ⚠️ **不引入 wasm 向量库**（hnswlib 等）：单会话记忆量级（≤ 5 万条）下 Float32Array 暴力检索只需十几毫秒，不值得背这个依赖。
+- 检索策略：取 Top-K（默认 5），**设相似度阈值**（余弦 < 0.3 直接丢弃，不注入）；打分 = `0.85 * cosine + 0.15 * recency`（recency 按 `updatedAt` 天数指数衰减）。
+- 同时取出该会话的画像（`profile[conversationId]`）。
+
+### 5.4 上下文组装
+
+发送给模型的完整上下文按以下顺序拼装（全部来自当前会话）：
+
+```
+[系统提示词] + [当前会话画像 ≤400 tokens] + [当前会话长期记忆 Top-K（按打分降序）] + [当前会话摘要] + [划选原文] + [当前会话最近 10 轮对话] + [本轮输入与图片]
+```
+
+⚠️ **Token 预算与裁剪**（`contextWindow = 用户配置值 − max_tokens − 15% 安全余量`）：
+
+| 顺序 | 区块                  | 裁剪规则                                           |
+| ---- | --------------------- | -------------------------------------------------- |
+| 固定 | 系统提示词 + 本轮输入 | 永不裁剪                                           |
+| 1    | 划选原文              | 先硬截断到 ≤ 2000 tokens，保留头尾、中间省略并标记 |
+| 2    | 长期记忆              | 从最低分的记忆开始丢，丢到装得下为止               |
+| 3    | 短期对话              | 从最旧轮次开始丢，但始终保留最近 2 轮              |
+| 4    | 用户画像 / 会话摘要   | 压缩到 ≤ 400 / ≤ 300 tokens                        |
+
+- Token 估算：轻量近似函数（中文 ≈ 1.2 字/token，英文 ≈ 4 字符/token），图片按固定值（如 765 tokens/张）估算；**不引入 tiktoken**。
+- 模型上下文窗口未知时，保守按 8k 处理。
+
+### 5.5 存储区分（硬性）
+
+- `chrome.storage.local`：LLM / Embedding 配置、系统提示词、UI 偏好、隐私开关、引导完成标记。
+- IndexedDB：会话、消息、记忆文本与向量、用户画像、图片 Blob（assets）、任务队列（jobs）—— 全部带 `conversationId`。
+- 每个 IndexedDB 库带 `schemaVersion`（当前为 3）与迁移逻辑。
+
+---
+
+## 6. 工程架构
+
+### 6.1 进程分工
+
+| 上下文                         | 职责                                                                     | 禁止                                           |
+| ------------------------------ | ------------------------------------------------------------------------ | ---------------------------------------------- |
+| content script                 | Shadow DOM 渲染、划词监听、输入收集、消息转发                            | **不得**直接发起外部模型请求；不得接触 API Key |
+| background (SW)                | 唯一外部请求出口（LLM 流式 / Embedding）、上下文组装、存储读写、任务队列 | 不渲染 UI                                      |
+| offscreen document             | 本地 transformers.js embedding（ONNX wasm 需要页面上下文与多线程条件）   | —                                              |
+| options / welcome / 记忆管理页 | 设置表单、首次引导、记忆列表、导入导出                                   | —                                              |
+
+⚠️ **本地 Embedding 不得跑在 SW 里**：SW 无 DOM、无跨源隔离，ONNX wasm 只能单线程或直接失败。统一走 `chrome.offscreen`（需 `offscreen` 权限）。
+
+### 6.2 通信协议
+
+- 流式用 `chrome.runtime.connect()` 长连接 Port：`{type:"delta"|"done"|"error", id, conversationId, text, reasoning?}`。
+- 所有消息必须携带 `conversationId`，SW 侧按会话路由，禁止「当前会话」这种隐式全局状态（多会话下会串台）。
+- Port 断开自动重连；SW 侧把进行中的流按 `runId` 暂存到 `chrome.storage.session`，重连后带 `resumeId` 补发已收到的片段，至少给出明确断流提示。
+- 消息体不得携带图片 base64（见 2.3）。
+
+### 6.3 Service Worker 回收的容错（核心）
+
+MV3 的 SW 闲置约 30 秒即被销毁，异步记忆抽取极易丢失。**不允许只写注释了事**，按四层兜底：
+
+1. 主对话回复完成后，**立即**把一条 `jobs` 记录写入 IndexedDB（`status: pending`，含 `conversationId`、roundId、消息内容），再触发抽取。
+2. SW 每次启动时扫描 `jobs` 中 `pending / running` 的任务，继续执行（任务必须可重入、幂等）。
+3. 面板打开时若发现当前会话存在残留 `pending`，在 UI 显示「有 N 条记忆待整理」并提供手动触发按钮（此时 SW 生命周期由交互保证）。
+4. 允许用户选择「关闭后台自动抽取，改为面板打开时批量抽取」作为逃生模式。
+5. 代码中保留注释，说明该限制的根因与兜底链路。
+6. 任务执行前必须校验所属会话仍存在（见 §1.4），已删除的会话不执行、不写回。
+
+### 6.4 权限清单（最小化）
+
+```json
+{
+  "permissions": ["storage", "offscreen", "unlimitedStorage", "contextMenus"],
+  "optional_permissions": ["scripting"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"]
+}
+```
+
+- ⚠️ 不要申请：`tabs`、`webRequest`、`cookies`、`history`、`downloads` 等。
+- ⚠️ API 域名授权走 `optional_host_permissions` + 用户填完地址后调用 `chrome.permissions.request({ origins })` 动态申请；默认不预授权任何域。
+- `content_scripts.matches` 只写 `http://*/*` 与 `https://*/*`（排除 `file://`、受限页）。
+- 复制功能用 content script 内 `navigator.clipboard.writeText` 配合用户手势实现，不单独申请 `clipboardWrite`（实测失败再补）。
+- 权限说明表（每个权限为什么需要）必须写进 README 与 PRIVACY.md。
+
+### 6.5 开源工程规范（GitHub 交付）
+
+**仓库形态**
+
+- 公开仓库，主分支 `main`，开发走特性分支 + PR（个人项目可本人自查后合并，但 CI 必须绿）。
+- 目录结构（约定，可按需要微调但保持层清晰）：
+
+```
+SightChat/
+├── .github/
+│   ├── workflows/ci.yml
+│   ├── workflows/release.yml
+│   ├── ISSUE_TEMPLATE/bug_report.yml
+│   ├── ISSUE_TEMPLATE/feature_request.yml
+│   └── pull_request_template.md
+├── src/
+│   ├── background/      # SW：路由、LLM/Embedding 转发、队列
+│   ├── content/         # 划词、面板、Shadow DOM UI
+│   ├── offscreen/       # 本地 embedding
+│   ├── options/         # 设置页 / 首次引导 / 记忆管理
+│   ├── shared/          # 类型、消息协议、token 估算、模型能力表
+│   ├── storage/         # IndexedDB 封装、迁移、仓储层
+│   └── memory/          # 抽取、召回、组装、画像
+├── public/icons/        # 16/32/48/128 图标
+├── tests/               # 单元测试
+├── docs/                # 设计文档、架构图（本任务书可作为 docs/SPEC.md 入库）
+├── manifest.json
+├── package.json
+├── tsconfig.json
+├── vite.config.ts
+├── LICENSE
+├── README.md
+├── README.en.md         # 英文版（推荐）
+├── PRIVACY.md
+├── SECURITY.md
+├── CONTRIBUTING.md
+├── CHANGELOG.md
+└── .gitignore
+```
+
+**必须文件与内容**
+
+- `LICENSE`：开源许可证（待拍板，推荐 MIT；见 §13）。
+- `README.md` 必备章节：简介与徽章、功能特性、**截图 / 演示 GIF**、安装与构建（`npm i → npm run build → 加载已解压的扩展程序`）、**3 步快速开始**、配置说明、权限说明表、隐私声明（链接 PRIVACY.md）、架构与数据流、本地开发脚本（dev / build / lint / test / typecheck）、贡献指南链接、License。
+- `PRIVACY.md`：独立成文，说明本地存储位置、三类外部数据流向、语音识别如实告知、清除浏览器数据的影响；README 顶部显眼处链接。
+- `CONTRIBUTING.md`：分支与提交规范、代码风格、测试要求、PR 流程。
+- `SECURITY.md`：漏洞披露方式与响应预期。
+- `CHANGELOG.md`：遵循 Keep a Changelog，按版本记录。
+- `.github/`：bug / feature issue 模板、PR 模板（含自查 checklist）；`ci.yml`（push/PR 触发：安装依赖 → 类型检查 → lint → 单测 → 构建，全绿才可合并）；`release.yml`（`v*` tag 触发：构建 → 打包 zip → 创建 GitHub Release 并附 zip）。
+- `.gitignore`：`node_modules/`、`dist/`、`release/`、`.env*`、`*.key`、`.workbuddy/`、编辑器目录、系统临时文件。
+
+**规范约束**
+
+- 提交信息：Conventional Commits（`feat|fix|docs|refactor|test|chore(scope): 摘要`），scope 用模块名（content / background / memory / options / storage 等）。
+- 版本号：单一来源 `package.json#version`，构建脚本注入 `manifest.json`；版本语义遵循 SemVer；每次发版更新 CHANGELOG 并打 `vX.Y.Z` tag。
+- 构建产物（`dist/`）与任何密钥**永不入库**；仓库内不出现真实 key/token，示例用 `<YOUR_API_KEY>` 占位。
+- 依赖最小化：新增运行时依赖需说明理由；无遥测、无统计、无第三方分析脚本。
+- 代码规范：TypeScript `strict: true`；ESLint + Prettier；禁用 `any`（除非同行注释说明理由）；关键决策处必须有注释（SW 回收兜底链路、offscreen 原因、token 裁剪顺序、级联删除事务）。
+- 模块边界：`content/` 内不得 import 任何网络请求模块；`shared/` 只放无副作用的纯函数与类型。
+- 提交前自检：`npm run verify`（typecheck + lint + test + build）必须通过。
+- 运行时不做任何形式的数据回传（无 sourcemap 上传、无错误上报）。
+
+**发布（他人下载即可用）**
+
+- GitHub Release 提供 `sightchat-vX.Y.Z.zip`（解压即得到可直接加载的 dist 内容），README 写明「下载 Release → 解压 → chrome://extensions 开启开发者模式 → 加载已解压的扩展程序 → 配 Key」。
+- 后续如计划上架 Chrome Web Store，另行整理商店所需文案与权限说明（本阶段可选）。
+
+---
+
+## 7. IndexedDB 数据模型（schemaVersion: 3）
+
+### 7.1 表结构
+
+| store         | 主键           | 字段                                                                                                                      | 索引                                               |
+| ------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| conversations | id             | title, createdAt, updatedAt, url, pageTitle, summary, messageCount, memoryCount                                           | byUpdatedAt                                        |
+| messages      | id             | conversationId, round, role, content, assets[], tokens, createdAt                                                         | byConversation (conversationId, round)             |
+| memories      | id             | conversationId, text, vector(Float32Array), model, dim, tags[], importance, createdAt, updatedAt, lastUsedAt, recallCount | byConversation (conversationId), byUpdatedAt       |
+| profile       | conversationId | summary, fields{}, updatedAt, lastMergedAt                                                                                | —                                                  |
+| assets        | id             | conversationId, blob(Blob), mime, w, h, bytes                                                                             | byConversation (conversationId)                    |
+| jobs          | id             | conversationId, type, status, payload, attempts, createdAt, updatedAt                                                     | byStatus (status), byConversation (conversationId) |
+
+- 用户画像用**结构化字段 + 增量 patch**，而不是每轮整段重写（会漂移）；字段带 `lastVerified` 与衰减；每 20 轮做一次合并压缩。
+- 向量不做索引，检索走 `byConversation` 子集后暴力余弦。
+
+### 7.2 级联删除与迁移
+
+- 删除会话必须在**单个 readwrite 事务**内覆盖上述 6 张表；删除前后步骤与竞态处理见 §1.4。
+- 迁移：`onupgradeneeded` 里按 `oldVersion` 分支建表 / 补 `conversationId` 字段与索引；禁止在非升级路径修改 schema。
+- 导出备份时写入 `schemaVersion`（见 §8.3），导入前校验兼容性。
+
+---
+
+## 8. 配套功能
+
+### 8.1 记忆管理面板
+
+- 顶部有**会话选择器**（默认当前会话，可切换查看其它会话的记忆）；所有操作作用于所选会话。
+- 分页列出记忆：文本、标签、重要度、创建/更新时间、被召回次数；支持搜索、按标签筛选、单条删除（二次确认）、**清空所选会话的全部记忆**（二次确认，文案写明「仅清空该会话，不影响其他会话」）。
+- 会话列表项上显示该会话的记忆条数，删除会话时可直接看到影响面。
+- 不提供跨会话批量清空记忆的总开关（隔离语义优先）；如需清除全部数据，引导到「清除扩展数据」或设置中的「重置全部数据」按钮（二次确认，清空所有会话 + 所有记忆 + 配置，需重新引导）。
+
+### 8.2 用户画像查看
+
+- 按会话展示该会话的结构化画像字段（`occupation / interests / currentProjects / preferences / notes` 等），可手动编辑或重置当前会话画像。
+
+### 8.3 记忆备份（导入 / 导出）
+
+- 导出 JSON 结构（`schemaVersion: 3`）：
+
+```json
+{
+  "schemaVersion": 3,
+  "exportedAt": "2026-12-25T05:00:00.000Z",
+  "embedding": { "provider": "api|local", "model": "text-embedding-3-small", "dim": 1536 },
+  "conversations": [
+    {
+      "id": "…",
+      "title": "…",
+      "url": "…",
+      "createdAt": "…",
+      "updatedAt": "…",
+      "summary": "…",
+      "profile": { "summary": "…", "fields": {} },
+      "memories": [
+        {
+          "id": "…",
+          "text": "…",
+          "tags": [],
+          "importance": 0.7,
+          "createdAt": "…",
+          "updatedAt": "…",
+          "vector": []
+        }
+      ]
+    }
+  ]
+}
+```
+
+- 导出可选范围：当前会话 / 全部会话；向量字段导出可选（默认包含，大文件时可关）。
+- 导入流程：校验 `schemaVersion` → 选择目标（**导入为新建会话** 或 **导入到当前会话**）→ 若 `embedding.model/dim` 与当前不一致，仅导文本并在后台重算向量（不导向量）→ 去重按文本 hash 跳过已存在条目 → 失败回滚不落半截数据。
+- 导出文件永远不含 API Key 与任何凭据。
+
+---
+
+## 9. 错误处理矩阵
+
+| 场景                                    | 处理                                                                 |
+| --------------------------------------- | -------------------------------------------------------------------- |
+| SSE 跨 chunk 半行                       | 按行缓冲，`TextDecoder.decode(chunk, {stream:true})` 不可省 `stream` |
+| `data: [DONE]`                          | 正常结束流                                                           |
+| 429 / 5xx                               | 主请求不自动重试（提示用户）；后台抽取任务按指数退避重试 3 次        |
+| 401                                     | 提示「密钥无效或已过期」，引导去设置                                 |
+| 400 不支持图片                          | 去掉图片重试一次 + 提示                                              |
+| 上下文超限 400                          | 自动提高裁剪力度重试一次（先砍记忆再砍历史），仍失败则提示           |
+| 本地 embedding 模型下载失败             | 回退提示改用 API 模式                                                |
+| 删除会话时该会话有流式生成              | 先 abort 流，再执行级联删除                                          |
+| 删除会话时有 pending / running 抽取任务 | 任务标 `cancelled`；写回前校验会话存在性，已删则丢弃                 |
+| 会话切换时上一会话正在生成              | 自动 abort 并轻提示                                                  |
+| 会话列表为空时发送消息                  | 自动创建会话后再发送                                                 |
+
+---
+
+## 10. 首次运行与开箱即用
+
+### 10.1 首次安装引导（welcome）
+
+- 触发：`chrome.runtime.onInstalled`（`reason === 'install'`）→ 打开 `welcome.html`（`chrome.tabs.create` 不需要 `tabs` 权限）。
+- 步骤（不超过 3 屏）：
+  1. **选 LLM**：卡片选择 provider 模板 → 自动填充 base URL、默认模型名、上下文窗口、视觉能力；粘贴 API Key → 点「测试连接」验证。（也支持直接选「自定义」，手填全部字段。）
+  2. **选 Embedding**：默认「本地轻量模型（推荐，零配置）」；或切换「API」填地址/Key/模型并测试。本地模型显示下载进度，失败可跳过（长期记忆暂不启用）。
+  3. **授权并完成**：调用 `chrome.permissions.request` 动态申请所填 API 域名；展示隐私摘要（数据只在本地、Key 只在本地、三类外部请求）；点击完成进入使用。
+- 允许「跳过引导」；未完成配置时面板显示引导卡片（「去配置」按钮跳设置）。
+- 设置页可随时重新运行引导。
+
+### 10.2 内置默认值与模板
+
+- 内置默认 system prompt（中文，简短，可改）。
+- 模型预设表：常见模型的上下文窗口与视觉能力（gpt-4o / gpt-4o-mini / deepseek-chat / deepseek-reasoner / qwen-plus / glm-4 / claude 系列等）；未知模型 → 8k 保守值 + 「未确认」视觉标签。
+- provider 模板：OpenAI、DeepSeek、硅基流动、智谱 GLM、Kimi、Ollama 本地（`http://localhost:11434/v1`）、自定义。
+- 默认开启上下文裁剪保护、阈值召回、每 2 轮抽取。
+
+### 10.3 连接测试
+
+- LLM 测试：发一条 1-token 的 `/chat/completions` 请求（或 `GET /models` 备用），显示成功耗时或具体失败原因（401 / 404 / 网络 / CORS / 超时）。
+- Embedding 测试：发一条短文本，校验返回向量维度并展示。
+
+### 10.4 未配置时的降级
+
+- 未配置 LLM：面板显示引导卡片，输入框禁用并提示去配置。
+- 未配置 / 失败 Embedding：对话照常（仅短期记忆），UI 标注「长期记忆未启用」。
+
+---
+
+## 11. 验收清单
+
+**核心链路**
+
+- [ ] 划词 → 预填充 → 发送 → 流式返回 → Markdown 渲染，全链路可用
+- [ ] 输入框内选字不触发划词；`contenteditable` 区域不误触发
+- [ ] 发图片走 `assetId`，消息体无 base64；长边 > 1536 的图被压缩
+- [ ] 语音转文字产出文本后进入输入框，未自动发送
+- [ ] 发送第 11 轮时旧消息滑出上下文且生成增量摘要
+- [ ] 第 2 轮回复完成后出现待抽取任务；kill SW 后重启能继续完成
+- [ ] 无关问题（「你好」）不注入任何长期记忆（阈值生效）
+- [ ] 构造超长上下文，验证裁剪顺序与「始终保留最近 2 轮」
+- [ ] 切换 embedding 模型后提示重建，并能重建成功
+
+**多会话隔离（新增，逐条验证）**
+
+- [ ] 新建会话后，消息流与摘要为空；会话列表可切换、重命名
+- [ ] 在会话 A 生成的记忆，会话 B 召回不到、画像里也没有（查 IndexedDB 确认 `conversationId` 字段）
+- [ ] 删除会话 A 后，6 张表中该会话记录全部为 0；会话 B 数据完好
+- [ ] 删除进行中（流式生成中 / 抽取中）的会话不报错、不复活数据
+- [ ] 删除确认弹窗显示正确的消息数与记忆数
+- [ ] 关闭面板选「清空本次会话」等价于级联删除，且「记住选择」生效
+- [ ] mock 一个孤儿记忆，SW 重启后被清理
+- [ ] 备份导出含正确 `schemaVersion` 与各会话分组；导入到新会话后隔离仍成立
+
+**开源与开箱即用（新增）**
+
+- [ ] `npm run verify`（typecheck + lint + test + build）通过
+- [ ] 仓库无任何密钥 / `.env` / `dist` 产物；`grep` 检查无硬编码 token
+- [ ] LICENSE / README / PRIVACY / CONTRIBUTING / SECURITY / CHANGELOG 齐全，README 含 3 步快速开始与权限表
+- [ ] 全新环境按 README 从 clone 到加载扩展全部成功
+- [ ] 首次安装自动打开欢迎页；3 步内完成配置并成功发出第一条消息
+- [ ] 「测试连接」能正确区分成功、401、404、网络失败
+- [ ] 未配置 Key 时面板给出引导卡片而非报错
+- [ ] CI 在 PR 上跑通；打 tag 后 release workflow 产出 zip
+
+**安全**
+
+- [ ] Markdown 渲染 `javascript:` 链接与 `<img onerror>` 被过滤
+- [ ] 导出会话 MD 可读、不含 Key
+
+---
+
+## 12. 非目标（明确不做）
+
+- 不做后端服务、不做账号体系、不做云端同步
+- 不提供跨会话记忆共享 / 全局画像（隔离语义优先）
+- 不引入向量数据库 / wasm 检索库
+- 不支持多模态输出（只做文本输出）
+- 不支持多浏览器（只保证 Chromium 系）
+- 不做遥测、统计、错误上报
+- 本阶段不强制上架 Chrome Web Store
+
+---
+
+## 13. 待拍板（4 项，需用户确认后再开发）
+
+| 项                  | 推荐                                                                                                    | 备选                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| 构建与框架          | Vite + TypeScript；content / offscreen 用原生 DOM 或 Lit（体积小、原生 Shadow DOM）                     | React + Vite（需处理 shadow root 挂载） |
+| 本地 embedding 模型 | `Xenova/bge-small-zh-v1.5`（中文效果好，量化约 90MB）或 `Xenova/all-MiniLM-L6-v2`（约 23MB 轻量，默认） | 安装时让用户自选                        |
+| 会话保留策略        | 默认保留最近 30 天，超期归档                                                                            | 永久保留，手动清理                      |
+| 开源许可证          | MIT                                                                                                     | Apache-2.0（含专利条款）                |
+
+---
+
+## 14. 实现决策记录（v0.1.0）
+
+> 本节记录开发时对 §13 待拍板项的取值与相对任务书的偏差说明，供后续维护者对照。
+
+| 待拍板项            | 采用方案                                                                                                                        | 理由                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| 构建与框架          | Vite 8 + TypeScript + 原生 DOM（content 单文件 IIFE、options 原生 DOM）                                                         | 无需在 Shadow DOM 内挂载框架运行时，content.js 约 130KB |
+| 本地 embedding 模型 | 默认 `Xenova/all-MiniLM-L6-v2`（约 23MB），可切换 `bge-small-zh-v1.5` / `paraphrase-multilingual-MiniLM-L12-v2`；支持自定义镜像 | 首装下载成本最低，中文需求可在设置里一键切换并重建向量  |
+| 会话保留策略        | 未做自动归档/过期清理，仅提供手动删除与「重置全部数据」                                                                         | 任务书未强制要求；保留策略后续可作为独立开关加入        |
+| 许可证              | MIT                                                                                                                             | 与开源托管目标一致                                      |
+
+实现层面的补充与偏差：
+
+- **本地 embedding 运行位置**：使用 `chrome.offscreen` 文档加载 `@huggingface/transformers`，onnxruntime wasm 从 `dist/ort/` 加载；`manifest.json` 的 `content_security_policy` 因此包含 `'wasm-unsafe-eval'`。
+- **400 兜底**：`src/background/llm.ts` 在遇到 400 时按错误文本区分「模型不支持图片」与「超出上下文」两类，由 `handleChat` 自动去掉图片或压缩记忆/历史后重试一次，并通过完成消息的 `notice` 字段提示用户。
+- **画像定期合并**：`scheduleFollowUps` 每 20 轮（`PROFILE_MERGE_EVERY_ROUNDS`）入队一个 `profile` 任务，由模型输出压缩后的字段映射；`applyProfileMerge` 会保留任务执行期间新增的字段、丢弃被合并掉的旧字段。
+- **记忆面板**：支持按文本/标签搜索、按标签筛选、每页 20 条分页；用户画像支持按「字段名: 值」逐行手动编辑后保存。
+- **切换 Embedding 模型**：设置页保存时若检测到模型/提供方变化且已有记忆，会提示并触发全部会话的向量重建；「数据」卡片也提供独立的「重建全部记忆向量」按钮。
+- **重试策略**：主对话请求不自动重试（仅上述 400 场景重试一次）；后台抽取/摘要/画像任务失败后按 800ms × 尝试次数退避，最多 3 次。
