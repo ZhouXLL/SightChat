@@ -63,6 +63,7 @@ interface Ui {
   fileInput: HTMLInputElement;
   autoPopup: HTMLInputElement;
   resizeHandle: HTMLElement;
+  resizeHandleLeft: HTMLElement;
   toast: HTMLElement;
 }
 
@@ -102,7 +103,6 @@ const PANEL_HTML = `
           <span>SightChat</span>
         </div>
         <div class="sc-head-actions">
-          <button type="button" data-act="memory" title="记忆管理" aria-label="记忆管理"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10.5 5.2 8.5 4.5 6 4.5H4v13h2c2.5 0 4.5.7 6 2 1.5-1.3 3.5-2 6-2h2v-13h-2c-2.5 0-4.5.7-6 2z"/><path d="M12 6.5v13"/></svg></button>
           <button type="button" data-act="settings" title="设置" aria-label="设置"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9"/><circle cx="16.5" cy="7" r="2.2"/><path d="M20 17h-9"/><circle cx="7.5" cy="17" r="2.2"/></svg></button>
           <button type="button" data-act="close" title="收起" aria-label="收起">✕</button>
         </div>
@@ -144,7 +144,8 @@ const PANEL_HTML = `
         </div>
       </div>
 
-      <div class="sc-resize" title="拖动调整大小" aria-hidden="true"><svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M10.5 4.5 4.5 10.5"/><path d="M10.5 8 8 10.5"/></svg></div>
+      <div class="sc-resize sc-resize-right" role="separator" aria-label="调整面板大小"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M14 6 6 14"/><path d="M14 10l-4 4"/><path d="M14 13.5 13.5 14"/></svg></div>
+      <div class="sc-resize sc-resize-left" role="separator" aria-label="调整面板大小"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M14 6 6 14"/><path d="M14 10l-4 4"/><path d="M14 13.5 13.5 14"/></svg></div>
     </section>
 
     <div class="sc-toast" hidden></div>
@@ -193,7 +194,8 @@ function boot(): void {
     speechBtn: q<HTMLButtonElement>('[data-act="speech"]'),
     fileInput: q<HTMLInputElement>('.sc-file'),
     autoPopup: q<HTMLInputElement>('.sc-auto-popup'),
-    resizeHandle: q<HTMLElement>('.sc-resize'),
+    resizeHandle: q<HTMLElement>('.sc-resize-right'),
+    resizeHandleLeft: q<HTMLElement>('.sc-resize-left'),
     toast: q<HTMLElement>('.sc-toast'),
   };
 
@@ -291,7 +293,14 @@ function boot(): void {
   let panelW = 400;
   let panelH = 0; // 0 = fill the viewport between the 12px margins
   let panelLoaded = false;
-  let panelResizeStart: { id: number; px: number; py: number; w: number; h: number } | null = null;
+  let panelResizeStart: {
+    id: number;
+    px: number;
+    py: number;
+    w: number;
+    h: number;
+    fromLeft: boolean;
+  } | null = null;
 
   function clampPanelSize(w: number, h: number): { w: number; h: number } {
     const maxW = Math.max(MIN_PANEL_W, window.innerWidth - 24);
@@ -334,6 +343,8 @@ function boot(): void {
     panelW = w;
     panelH = h;
     const onRightHalf = ball.x + BALL_SIZE / 2 >= vw / 2;
+    // The panel sits on the opposite side of the orb, so show the outer grip.
+    ui.panel.classList.toggle('sc-grip-left', onRightHalf);
     const left = onRightHalf ? ball.x - w - PANEL_GAP : ball.x + BALL_SIZE + PANEL_GAP;
     ui.panel.style.width = `${w}px`;
     ui.panel.style.height = `${h}px`;
@@ -341,7 +352,38 @@ function boot(): void {
     ui.panel.style.right = 'auto';
   }
 
-  ui.resizeHandle.addEventListener('pointerdown', (e) => {
+  function panelResizeMove(e: PointerEvent): void {
+    if (!panelResizeStart || e.pointerId !== panelResizeStart.id) return;
+    e.preventDefault();
+    const dx = e.clientX - panelResizeStart.px;
+    const dy = e.clientY - panelResizeStart.py;
+    const next = clampPanelSize(
+      panelResizeStart.w + (panelResizeStart.fromLeft ? -dx : dx),
+      panelResizeStart.h + dy,
+    );
+    panelW = next.w;
+    panelH = next.h;
+    positionPanel();
+  }
+
+  function endPanelResize(e: PointerEvent): void {
+    if (!panelResizeStart || e.pointerId !== panelResizeStart.id) return;
+    const start = panelResizeStart;
+    panelResizeStart = null;
+    document.removeEventListener('pointermove', panelResizeMove, true);
+    document.removeEventListener('pointerup', endPanelResize, true);
+    document.removeEventListener('pointercancel', endPanelResize, true);
+    ui.panel.classList.remove('sc-resizing');
+    const handle = start.fromLeft ? ui.resizeHandleLeft : ui.resizeHandle;
+    try {
+      handle.releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    savePanelSize();
+  }
+
+  function startPanelResize(e: PointerEvent, handle: HTMLElement, fromLeft: boolean): void {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
@@ -352,41 +394,23 @@ function boot(): void {
       py: e.clientY,
       w: rect.width,
       h: rect.height,
+      fromLeft,
     };
     ui.panel.classList.add('sc-resizing');
+    // Document-level listeners keep the drag alive even if pointer capture is
+    // unavailable or the cursor leaves the small grip.
+    document.addEventListener('pointermove', panelResizeMove, true);
+    document.addEventListener('pointerup', endPanelResize, true);
+    document.addEventListener('pointercancel', endPanelResize, true);
     try {
-      ui.resizeHandle.setPointerCapture(e.pointerId);
+      handle.setPointerCapture(e.pointerId);
     } catch {
       /* ignore */
     }
-  });
-
-  ui.resizeHandle.addEventListener('pointermove', (e) => {
-    if (!panelResizeStart || e.pointerId !== panelResizeStart.id) return;
-    e.preventDefault();
-    const next = clampPanelSize(
-      panelResizeStart.w + (e.clientX - panelResizeStart.px),
-      panelResizeStart.h + (e.clientY - panelResizeStart.py),
-    );
-    panelW = next.w;
-    panelH = next.h;
-    positionPanel();
-  });
-
-  function endPanelResize(e: PointerEvent): void {
-    if (!panelResizeStart || e.pointerId !== panelResizeStart.id) return;
-    panelResizeStart = null;
-    ui.panel.classList.remove('sc-resizing');
-    try {
-      ui.resizeHandle.releasePointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
-    }
-    savePanelSize();
   }
 
-  ui.resizeHandle.addEventListener('pointerup', endPanelResize);
-  ui.resizeHandle.addEventListener('pointercancel', endPanelResize);
+  ui.resizeHandle.addEventListener('pointerdown', (e) => startPanelResize(e, ui.resizeHandle, false));
+  ui.resizeHandleLeft.addEventListener('pointerdown', (e) => startPanelResize(e, ui.resizeHandleLeft, true));
 
   function saveBall(): void {
     try {
@@ -925,7 +949,7 @@ function boot(): void {
 
   /* ------------------------------ chat ------------------------------ */
 
-  async function openOptions(route: 'settings' | 'memory' | 'welcome'): Promise<void> {
+  async function openOptions(route: 'settings' | 'welcome'): Promise<void> {
     // Let the worker open the tab: window.open from a content script is subject
     // to the page's popup policy and can be silently blocked.
     try {
@@ -1157,9 +1181,6 @@ function boot(): void {
       }
       case 'export-md':
         void exportMarkdown();
-        break;
-      case 'memory':
-        void openOptions('memory');
         break;
       case 'settings':
         void openOptions('settings');

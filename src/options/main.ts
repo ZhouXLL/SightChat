@@ -1,15 +1,12 @@
-import { renderMemory } from './memory';
 import { renderSettings } from './settings';
 import { OPTIONS_CSS } from './styles';
 import { renderWelcome } from './welcome';
 
-type Route = 'settings' | 'welcome' | 'memory';
+type Route = 'settings' | 'welcome';
 
 function currentRoute(): Route {
   const hash = location.hash.replace(/^#\/?/, '').split('?')[0];
-  if (hash === 'welcome') return 'welcome';
-  if (hash === 'memory') return 'memory';
-  return 'settings';
+  return hash === 'welcome' ? 'welcome' : 'settings';
 }
 
 const app = document.getElementById('app') as HTMLElement;
@@ -22,7 +19,6 @@ function render(): void {
       <div class="brand"><span class="logo"></span><span>SightChat</span></div>
       <nav class="tabs">
         <a href="#/settings" class="${route === 'settings' ? 'active' : ''}">设置</a>
-        <a href="#/memory" class="${route === 'memory' ? 'active' : ''}">记忆</a>
         <a href="#/welcome" class="${route === 'welcome' ? 'active' : ''}">引导</a>
       </nav>
       <div class="grow"></div>
@@ -32,7 +28,6 @@ function render(): void {
   `;
   const view = document.getElementById('view') as HTMLElement;
   if (route === 'welcome') void renderWelcome(view);
-  else if (route === 'memory') void renderMemory(view);
   else void renderSettings(view);
 }
 

@@ -15,7 +15,7 @@ SightChat 是一款基于 Manifest V3 的浏览器扩展：在任意网页划词
 - **可调整对话面板**：黑白灰简约界面，拖动右下角即可调整宽高，尺寸自动记住。
 - **图片输入**：点击图片图标或直接粘贴（自动压缩到长边 1536），按 OpenAI 多模态格式发送；会自动提示模型是否支持图片。
 - **语音输入**：点击语音图标使用浏览器 Web Speech API 语音转文字，不经过大模型。
-- **导出**：让模型把当前会话整理成一份结构化 Markdown 文档（概要、结论与步骤）后下载；记忆可导出 / 导入 JSON 备份。
+- **导出**：让模型把当前会话整理成一份结构化 Markdown 文档（概要、结论与步骤）后下载。
 - **零配置可用**：内置常见服务商模板，3 步完成配置；本地 Embedding 模型（transformers.js）在浏览器内运行，无需额外 Key。
 
 ## 安装
@@ -134,7 +134,7 @@ src/
   background/   service worker：RPC、LLM 流式、embedding 代理、串行队列
   content/      Shadow DOM 面板、划词、图片、语音、导出
   offscreen/    本地 transformers.js embedding
-  options/      设置 / 引导 / 记忆管理页面
+  options/      设置 / 引导页面
   memory/       抽取、召回、上下文组装、画像
   storage/      IndexedDB 封装与配置读写
   shared/       类型、协议、URL 规范化、token 估算、Markdown 安全渲染

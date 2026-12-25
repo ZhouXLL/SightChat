@@ -74,7 +74,7 @@ export interface RpcRequestMap {
   'jobs.run': { conversationId: string };
   'config.public': Record<string, never>;
   'ui.set': { patch: Partial<UiPrefs> };
-  'ui.open': { route: 'settings' | 'memory' | 'welcome' };
+  'ui.open': { route: 'settings' | 'welcome' };
   'memories.reembed': { conversationId: string };
   'test.llm': Record<string, never>;
   'test.embedding': Record<string, never>;

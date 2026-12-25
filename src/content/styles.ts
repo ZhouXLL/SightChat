@@ -174,7 +174,7 @@ export const PANEL_CSS = `
 .sc-send:hover { background: #333; }
 .sc-send:active { transform: scale(.96); }
 .sc-send:disabled { opacity: .35; cursor: default; }
-.sc-foot { margin-top: 7px; display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding-right: 16px; }
+.sc-foot { margin-top: 7px; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 26px; }
 .sc-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: #8a8a8a; cursor: pointer; user-select: none; white-space: nowrap; flex: none; }
 .sc-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
 .sc-switch-track { position: relative; width: 24px; height: 14px; border-radius: 999px; background: #d4d4d4; transition: background .16s ease; display: inline-block; }
@@ -183,14 +183,20 @@ export const PANEL_CSS = `
 .sc-switch input:checked + .sc-switch-track::after { transform: translateX(10px); }
 .sc-switch input:focus-visible + .sc-switch-track { outline: 2px solid #a3a3a3; outline-offset: 1px; }
 
-/* resize grip */
+/* resize grips — the outer bottom corner, opposite the orb, is shown */
 .sc-resize {
-  position: absolute; right: 0; bottom: 0; width: 20px; height: 20px; z-index: 3;
-  display: flex; align-items: flex-end; justify-content: flex-end; padding: 3px;
-  color: #b3b3b3; cursor: nwse-resize; touch-action: none; transition: color .15s ease, opacity .15s ease;
+  position: absolute; bottom: 3px; width: 24px; height: 24px; z-index: 5;
+  display: flex; align-items: center; justify-content: center; padding: 4px;
+  color: #a3a3a3; cursor: nwse-resize; touch-action: none; border-radius: 8px;
+  transition: color .15s ease, background .15s ease;
 }
+.sc-resize-right { right: 3px; }
+.sc-resize-left { left: 3px; cursor: nesw-resize; }
+.sc-resize-left svg { transform: scaleX(-1); }
+.sc-panel.sc-grip-left .sc-resize-right,
+.sc-panel:not(.sc-grip-left) .sc-resize-left { display: none; }
 .sc-resize svg { display: block; pointer-events: none; }
-.sc-resize:hover, .sc-panel.sc-resizing .sc-resize { color: #737373; }
+.sc-resize:hover, .sc-panel.sc-resizing .sc-resize { color: #404040; background: #f2f2f2; }
 
 /* toast */
 .sc-toast { pointer-events: none; position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); background: rgba(13, 13, 13, .92); color: #fff; font-size: 12px; border-radius: 999px; padding: 8px 16px; z-index: 20; max-width: 80vw; box-shadow: 0 6px 20px rgba(0, 0, 0, .22); }
