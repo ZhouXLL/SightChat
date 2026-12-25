@@ -574,9 +574,13 @@ function boot(): void {
   ]);
 
   function errorHtml(message: string, code: string | null): string {
-    const btn =
-      code && SETTINGS_HINT_CODES.has(code) ? '<button type="button" data-act="settings">设置</button>' : '';
-    return `<div class="sc-error"><span>${escapeHtml(message)}</span>${btn}</div>`;
+    const btns: string[] = [];
+    if (!state.streaming) btns.push('<button type="button" data-act="retry">重试</button>');
+    if (code && SETTINGS_HINT_CODES.has(code)) {
+      btns.push('<button type="button" data-act="settings">设置</button>');
+    }
+    const actions = btns.length ? `<span class="sc-error-actions">${btns.join('')}</span>` : '';
+    return `<div class="sc-error"><span>${escapeHtml(message)}</span>${actions}</div>`;
   }
 
   function renderMessages(): void {
@@ -1091,6 +1095,14 @@ function boot(): void {
         break;
       case 'settings':
         void openOptions('settings');
+        break;
+      case 'retry':
+        // The failed attempt restored the question and selection, so this simply sends it again.
+        if (state.streaming) break;
+        state.streamError = null;
+        state.streamErrorCode = null;
+        renderMessages();
+        void sendMessage();
         break;
       case 'run-jobs':
         void runJobs();

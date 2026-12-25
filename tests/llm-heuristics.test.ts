@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { looksLikeContextOverflow, looksLikeImageRejection } from '../src/background/llm';
+import {
+  extractErrorMessage,
+  looksLikeContextOverflow,
+  looksLikeImageRejection,
+} from '../src/background/llm';
 
 describe('looksLikeImageRejection', () => {
   it('matches common provider messages about image parts', () => {
@@ -33,5 +37,22 @@ describe('looksLikeContextOverflow', () => {
   it('does not match unrelated 400 messages', () => {
     expect(looksLikeContextOverflow('invalid temperature value')).toBe(false);
     expect(looksLikeContextOverflow('image_url is not supported')).toBe(false);
+  });
+});
+
+describe('extractErrorMessage', () => {
+  it('unwraps OpenAI-style error JSON to its message', () => {
+    expect(
+      extractErrorMessage(
+        JSON.stringify({ error: { message: 'Incorrect API key provided', type: 'invalid_request_error' } }),
+      ),
+    ).toBe('Incorrect API key provided');
+    expect(extractErrorMessage('{"message":"upstream overloaded"}')).toBe('upstream overloaded');
+  });
+
+  it('keeps plain-text bodies and tolerates empty input', () => {
+    expect(extractErrorMessage('Bad Gateway')).toBe('Bad Gateway');
+    expect(extractErrorMessage('   ')).toBe('');
+    expect(extractErrorMessage('{"error":{"code":"x"}}')).toBe('{"error":{"code":"x"}}');
   });
 });

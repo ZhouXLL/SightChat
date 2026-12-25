@@ -101,6 +101,7 @@ export const PANEL_CSS = `
 .sc-error { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; border-radius: 10px; padding: 8px 10px 8px 12px; font-size: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sc-error button { flex: none; border: 1px solid #fecaca; background: #fff; color: #b91c1c; border-radius: 7px; padding: 3px 10px; font-size: 12px; }
 .sc-error button:hover { background: #fee2e2; }
+.sc-error-actions { display: inline-flex; gap: 6px; flex: none; }
 .sc-empty { color: #9ca3af; text-align: center; font-size: 12px; padding: 24px 8px; }
 
 /* composer */

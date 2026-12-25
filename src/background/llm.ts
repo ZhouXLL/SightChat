@@ -41,10 +41,31 @@ function isObj(v: unknown): v is Record<string, unknown> {
 
 async function safeText(res: Response): Promise<string> {
   try {
-    return (await res.text()).slice(0, 600);
+    return extractErrorMessage((await res.text()).slice(0, 4000));
   } catch {
     return '';
   }
+}
+
+/** Providers usually wrap failures as `{error:{message}}`; show that line instead of raw JSON. */
+export function extractErrorMessage(raw: string): string {
+  const text = raw.trim();
+  if (!text) return '';
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (isObj(parsed)) {
+      const err = parsed.error;
+      if (isObj(err) && typeof err.message === 'string' && err.message.trim()) {
+        return err.message.trim().slice(0, 400);
+      }
+      if (typeof parsed.message === 'string' && parsed.message.trim()) {
+        return parsed.message.trim().slice(0, 400);
+      }
+    }
+  } catch {
+    /* plain-text or HTML error body */
+  }
+  return text.slice(0, 400);
 }
 
 function readDelta(payload: unknown): { text: string; reasoning: string; finishReason: string } {
