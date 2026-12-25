@@ -23,12 +23,10 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
   view.innerHTML = `
     <div class="hero">
       <h1>欢迎使用 SightChat</h1>
-      <p class="hint">3 步完成配置，数据仅保存在本机。</p>
     </div>
 
     <div class="step">
-      <h2><span class="num">1</span> 连接你的大模型</h2>
-      <p class="hint">选择服务商模板，填入 API Key。</p>
+      <h2><span class="num">1</span> 连接大模型</h2>
       <div class="chips" id="w-providers">${chips}</div>
       <label><span class="lbl">接口地址（Base URL）</span><input id="w-base" type="text" value="${esc(config.llm.baseUrl || 'https://api.openai.com/v1')}" /></label>
       <label><span class="lbl">API Key</span><input id="w-key" type="password" placeholder="sk-..." value="${esc(config.llm.apiKey)}" autocomplete="off" /></label>
@@ -40,14 +38,13 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
     </div>
 
     <div class="step">
-      <h2><span class="num">2</span> 选择记忆向量方式</h2>
-      <div class="row" style="margin-bottom:10px">
-        <label class="radio"><input type="radio" name="w-emb" value="local" ${config.embedding.provider === 'local' ? 'checked' : ''} /> 本地模型（推荐，无需 Key）</label>
+      <h2><span class="num">2</span> 记忆向量</h2>
+      <div class="row" style="margin-bottom:12px">
+        <label class="radio"><input type="radio" name="w-emb" value="local" ${config.embedding.provider === 'local' ? 'checked' : ''} /> 本地模型</label>
         <label class="radio"><input type="radio" name="w-emb" value="api" ${config.embedding.provider === 'api' ? 'checked' : ''} /> Embedding API</label>
       </div>
       <div id="w-emb-local">
         <label><span class="lbl">本地模型</span><select id="w-emb-local-model">${localOptions}</select></label>
-        <p class="hint">首次使用下载模型（约 23MB），仅需一次。</p>
       </div>
       <div id="w-emb-api" style="display:none">
         <label><span class="lbl">接口地址</span><input id="w-emb-base" type="text" placeholder="https://api.openai.com/v1" value="${esc(config.embedding.baseUrl)}" /></label>
@@ -62,14 +59,14 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
 
     <div class="step">
       <h2><span class="num">3</span> 隐私</h2>
-      <ul class="plain">
+      <ul class="plain-list">
         <li>API Key、对话与记忆仅保存在本机，无后端、不上传。</li>
         <li>外部请求仅限：你配置的模型 API、本地模型下载、浏览器语音识别。</li>
       </ul>
-      <label class="check" style="margin-top:10px"><input type="checkbox" id="w-privacy" /> 我已了解</label>
+      <label class="check" style="margin-top:14px"><input type="checkbox" id="w-privacy" /> 我已了解</label>
     </div>
 
-    <div class="row" style="justify-content:flex-end">
+    <div class="row" style="justify-content:flex-end;padding-bottom:16px">
       <button class="btn ghost" id="w-skip" type="button">稍后配置</button>
       <button class="btn primary" id="w-finish" type="button">完成</button>
     </div>

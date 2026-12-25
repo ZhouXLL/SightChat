@@ -71,6 +71,32 @@ interface ActiveRun {
 /** runId → active generation; also used to abort everything belonging to a deleted session. */
 const runs = new Map<string, ActiveRun>();
 
+/**
+ * MV3 workers are killed after ~30s without events. A pending fetch with no
+ * bytes yet (slow reasoning models, long prompts) produces no events, so the
+ * worker could die before the first token. While any run is active we call an
+ * extension API periodically (and the content script also pings the port), both
+ * of which reset the idle timer.
+ */
+let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
+
+function startKeepAlive(): void {
+  if (keepAliveTimer !== null) return;
+  keepAliveTimer = setInterval(() => {
+    try {
+      void Promise.resolve(chrome.runtime.getPlatformInfo()).catch(() => {});
+    } catch {
+      /* worker is going away */
+    }
+  }, 15000);
+}
+
+function stopKeepAlive(): void {
+  if (keepAliveTimer === null) return;
+  clearInterval(keepAliveTimer);
+  keepAliveTimer = null;
+}
+
 function post(port: chrome.runtime.Port, message: PortServerMessage): void {
   try {
     port.postMessage(message);
@@ -146,6 +172,7 @@ async function handleChat(port: chrome.runtime.Port, msg: PortChatMessage): Prom
   const { runId, conversationId } = msg;
   const controller = new AbortController();
   runs.set(runId, { conversationId, controller });
+  startKeepAlive();
 
   try {
     const config = await loadConfig();
@@ -349,6 +376,7 @@ async function handleChat(port: chrome.runtime.Port, msg: PortChatMessage): Prom
     post(port, { t: 'error', runId, code: info.code, message: info.message });
   } finally {
     runs.delete(runId);
+    if (runs.size === 0) stopKeepAlive();
   }
 }
 
@@ -406,6 +434,13 @@ async function handleRpc(req: RpcRequest): Promise<unknown> {
       config.ui = { ...config.ui, ...req.args.patch };
       await saveConfig(config);
       return toPublicConfig(config);
+    }
+    case 'ui.open': {
+      // Opening options from the worker survives pages where window.open is
+      // blocked by the site's popup policy.
+      const route = req.args.route;
+      await chrome.tabs.create({ url: chrome.runtime.getURL(`options.html#/${route}`) });
+      return { opened: true };
     }
     case 'memories.reembed': {
       const conv = await getConversation(req.args.conversationId);
@@ -528,6 +563,7 @@ chrome.runtime.onConnect.addListener((port) => {
     if (!message || typeof message !== 'object') return;
     if (message.t === 'chat') void handleChat(port, message);
     else if (message.t === 'abort') runs.get(message.runId)?.controller.abort();
+    // 'ping' needs no handling: receiving it already resets the worker idle timer.
   });
 });
 

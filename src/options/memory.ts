@@ -47,10 +47,7 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
 
   view.innerHTML = `
     <div class="page-head">
-      <div>
-        <h1>记忆管理</h1>
-        <p class="hint">每个会话的记忆与画像相互独立。</p>
-      </div>
+      <h1>记忆管理</h1>
       <div class="row">
         <select id="mem-conv"></select>
         <button class="btn ghost" id="mem-reload" type="button">刷新</button>
@@ -59,7 +56,7 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
 
     <div class="grid-2">
       <section class="card">
-        <h2>用户画像（当前会话） <span class="badge" id="mem-prof-count">0 字段</span></h2>
+        <h2>用户画像 <span class="badge" id="mem-prof-count">0 字段</span></h2>
         <div id="mem-profile"></div>
         <div class="row" style="margin-top:10px">
           <button class="btn small" id="mem-profile-edit" type="button">编辑画像</button>
@@ -108,7 +105,7 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
     state.conversations = await callRpc('sessions.list', {});
     const select = $<HTMLSelectElement>('mem-conv');
     if (state.conversations.length === 0) {
-      select.innerHTML = '<option value="">（无会话）</option>';
+      select.innerHTML = '<option value="">无会话</option>';
       state.currentId = '';
       state.memories = [];
       state.profile = null;
@@ -164,8 +161,7 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
     if (state.editingProfile) {
       const lines = fields.map(([k, v]) => `${k}: ${v}`).join('\n');
       host.innerHTML = `
-        <p class="hint">每行一个字段：<code>字段名: 值</code></p>
-        <textarea id="mem-profile-editor" rows="7" style="width:100%">${esc(lines)}</textarea>
+        <textarea id="mem-profile-editor" rows="7" style="width:100%" placeholder="字段名: 值（每行一个）">${esc(lines)}</textarea>
         <div class="row" style="margin-top:8px">
           <button class="btn primary small" id="mem-profile-save" type="button">保存画像</button>
           <button class="btn ghost small" id="mem-profile-cancel" type="button">取消</button>

@@ -87,10 +87,7 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
 
   view.innerHTML = `
     <div class="page-head">
-      <div>
-        <h1>设置</h1>
-        <p class="hint">配置仅保存在本机。</p>
-      </div>
+      <h1>设置</h1>
     </div>
 
     <section class="card">
@@ -100,13 +97,13 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
       <label><span class="lbl">API Key</span><input id="llm-key" type="password" placeholder="sk-..." value="${esc(config.llm.apiKey)}" autocomplete="off" /></label>
       <div class="row">
         <label style="flex:2 1 240px"><span class="lbl">模型名称</span><input id="llm-model" type="text" list="llm-model-list" value="${esc(config.llm.model)}" /></label>
-        <label style="flex:1 1 160px"><span class="lbl">上下文窗口 token（0 = 自动）</span><input id="llm-ctx" type="number" min="0" step="1024" value="${config.llm.contextWindow}" /></label>
+        <label style="flex:1 1 160px"><span class="lbl">上下文窗口（0 自动）</span><input id="llm-ctx" type="number" min="0" step="1024" value="${config.llm.contextWindow}" /></label>
       </div>
       <datalist id="llm-model-list"></datalist>
       <div class="row">
         <label style="flex:1 1 110px"><span class="lbl">temperature</span><input id="llm-temp" type="number" step="0.1" min="0" max="2" value="${config.llm.temperature}" /></label>
         <label style="flex:1 1 110px"><span class="lbl">max_tokens</span><input id="llm-max" type="number" step="256" min="64" value="${config.llm.maxTokens}" /></label>
-        <label style="flex:2 1 240px"><span class="lbl">模型能力（自动识别）</span><div class="hint" id="llm-cap"></div></label>
+        <label style="flex:2 1 240px;align-self:flex-end"><span class="lbl">模型能力</span><div class="hint" id="llm-cap" style="padding-bottom:9px"></div></label>
       </div>
       <label><span class="lbl">系统提示词</span><textarea id="sys-prompt" rows="4">${esc(config.systemPrompt)}</textarea></label>
       <div class="row">
@@ -117,14 +114,13 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
 
     <section class="card">
       <h2>Embedding（记忆向量）</h2>
-      <div class="row" style="margin-bottom:10px">
-        <label class="radio"><input type="radio" name="emb-provider" value="local" ${config.embedding.provider === 'local' ? 'checked' : ''} /> 本地模型（transformers.js，零配置）</label>
+      <div class="row" style="margin-bottom:12px">
+        <label class="radio"><input type="radio" name="emb-provider" value="local" ${config.embedding.provider === 'local' ? 'checked' : ''} /> 本地模型</label>
         <label class="radio"><input type="radio" name="emb-provider" value="api" ${config.embedding.provider === 'api' ? 'checked' : ''} /> Embedding API</label>
       </div>
       <div id="emb-local-box">
         <label><span class="lbl">本地模型</span><select id="emb-local-model">${localModelOptions}</select></label>
         <label><span class="lbl">模型镜像（可选）</span><input id="emb-mirror" type="text" placeholder="https://hf-mirror.com" value="${esc(config.embedding.localMirror)}" /></label>
-        <p class="hint">首次使用会下载模型并缓存。</p>
       </div>
       <div id="emb-api-box">
         <label><span class="lbl">接口地址</span><input id="emb-base" type="text" placeholder="https://api.openai.com/v1" value="${esc(config.embedding.baseUrl)}" /></label>
@@ -139,35 +135,40 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
 
     <section class="card">
       <h2>记忆与交互</h2>
-      <label class="check"><input type="checkbox" id="ui-auto" ${config.ui.autoExtract ? 'checked' : ''} /> 自动抽取长期记忆</label>
-      <label style="max-width:220px"><span class="lbl">抽取频率（每 N 轮）</span><input id="ui-every" type="number" min="1" max="20" value="${config.ui.extractEveryN}" /></label>
-      <label class="check"><input type="checkbox" id="ui-summary" ${config.ui.summaryEnabled ? 'checked' : ''} /> 自动生成会话摘要</label>
-      <label class="check"><input type="checkbox" id="ui-autopopup" ${config.ui.autoPopup ? 'checked' : ''} /> 划词后自动弹出面板</label>
-      <label><span class="lbl">关闭面板时</span>
-        <select id="ui-close">
-          <option value="ask" ${closeBehavior === 'ask' ? 'selected' : ''}>每次询问</option>
-          <option value="keep" ${closeBehavior === 'keep' ? 'selected' : ''}>保留会话</option>
-          <option value="clear" ${closeBehavior === 'clear' ? 'selected' : ''}>清空本次会话</option>
-        </select>
-      </label>
-      <label class="check"><input type="checkbox" id="ui-speech" ${config.ui.speechEnabled ? 'checked' : ''} /> 启用语音输入</label>
-      <label style="max-width:220px"><span class="lbl">语音识别语言</span><input id="ui-speech-lang" type="text" value="${esc(config.ui.speechLang)}" /></label>
-      <label class="check"><input type="checkbox" id="ui-url" ${config.ui.includePageUrl ? 'checked' : ''} /> 记录页面 URL 与标题</label>
+      <div class="grid-2" style="gap:0 24px">
+        <div>
+          <label class="check"><input type="checkbox" id="ui-auto" ${config.ui.autoExtract ? 'checked' : ''} /> 自动抽取长期记忆</label>
+          <label class="check"><input type="checkbox" id="ui-summary" ${config.ui.summaryEnabled ? 'checked' : ''} /> 自动生成会话摘要</label>
+          <label class="check"><input type="checkbox" id="ui-autopopup" ${config.ui.autoPopup ? 'checked' : ''} /> 划词后自动弹出面板</label>
+          <label class="check"><input type="checkbox" id="ui-speech" ${config.ui.speechEnabled ? 'checked' : ''} /> 启用语音输入</label>
+          <label class="check"><input type="checkbox" id="ui-url" ${config.ui.includePageUrl ? 'checked' : ''} /> 记录页面 URL 与标题</label>
+        </div>
+        <div>
+          <label><span class="lbl">抽取频率（每 N 轮）</span><input id="ui-every" type="number" min="1" max="20" value="${config.ui.extractEveryN}" /></label>
+          <label><span class="lbl">语音识别语言</span><input id="ui-speech-lang" type="text" value="${esc(config.ui.speechLang)}" /></label>
+          <label><span class="lbl">关闭面板时</span>
+            <select id="ui-close">
+              <option value="ask" ${closeBehavior === 'ask' ? 'selected' : ''}>每次询问</option>
+              <option value="keep" ${closeBehavior === 'keep' ? 'selected' : ''}>保留会话</option>
+              <option value="clear" ${closeBehavior === 'clear' ? 'selected' : ''}>清空本次会话</option>
+            </select>
+          </label>
+        </div>
+      </div>
     </section>
 
     <section class="card">
       <h2>数据</h2>
-      <div class="row" style="margin-bottom:8px">
+      <div class="row" style="margin-bottom:10px">
         <button class="btn" id="btn-reembed" type="button">重建记忆向量</button>
-        <span class="hint" id="reembed-result">更换 Embedding 模型后需重建</span>
+        <span class="hint" id="reembed-result"></span>
       </div>
       <div class="row">
         <button class="btn danger" id="btn-reset" type="button">重置全部数据</button>
-        <span class="hint">清空全部本地数据并重新引导</span>
       </div>
     </section>
 
-    <div class="row" style="justify-content:flex-end;position:sticky;bottom:12px;padding:12px 0">
+    <div class="savebar">
       <button class="btn primary" id="btn-save" type="button">保存设置</button>
     </div>
   `;
@@ -182,8 +183,8 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
     const cap = document.getElementById('llm-cap');
     if (!cap) return;
     cap.textContent = info.matched
-      ? `${info.label} · 上下文 ${info.contextWindow} · 图片 ${info.vision ? '支持' : '不支持'}`
-      : `未识别：按 ${info.contextWindow} 上下文估算，图片能力未确认`;
+      ? `${info.label} · ${info.contextWindow} · 图片 ${info.vision ? '支持' : '不支持'}`
+      : `未识别 · ${info.contextWindow} 上下文`;
   }
 
   function applyTemplate(id: string): void {

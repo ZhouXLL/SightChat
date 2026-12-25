@@ -107,16 +107,17 @@ const PANEL_HTML = `
 
       <div class="sc-compose">
         <div class="sc-chips"></div>
-        <textarea class="sc-input" rows="1" placeholder="输入问题…"></textarea>
-        <div class="sc-tools">
-          <button type="button" data-act="image" title="上传图片">图片</button>
-          <button type="button" data-act="speech" title="语音输入">语音</button>
-          <input type="file" class="sc-file" accept="image/*" hidden />
-          <span class="sc-grow"></span>
-          <button type="button" data-act="send" class="sc-primary">发送</button>
+        <div class="sc-box">
+          <textarea class="sc-input" rows="1" placeholder="输入问题…"></textarea>
+          <div class="sc-tools">
+            <button type="button" class="sc-ibtn" data-act="image" title="上传图片">图片</button>
+            <button type="button" class="sc-ibtn" data-act="speech" title="语音输入">语音</button>
+            <input type="file" class="sc-file" accept="image/*" hidden />
+            <span class="sc-grow"></span>
+            <button type="button" data-act="send" class="sc-send">发送</button>
+          </div>
         </div>
         <div class="sc-foot">
-          <span class="sc-hint">Enter 发送 · Shift+Enter 换行</span>
           <label class="sc-switch" title="划词后自动弹出面板">
             <input type="checkbox" class="sc-auto-popup" checked />
             <span class="sc-switch-track"></span>
@@ -182,6 +183,29 @@ function boot(): void {
   let port: chrome.runtime.Port | null = null;
   let toastTimer = 0;
   let rafPending = false;
+  let pingTimer = 0;
+
+  /* ------------------------------ port keep-alive ------------------------------ */
+
+  // MV3 workers are killed after ~30s without events. A slow model can take
+  // longer than that before the first byte arrives, so while a run is active we
+  // send a no-op ping over the port; every message resets the worker idle timer.
+  function startPing(): void {
+    if (pingTimer) return;
+    pingTimer = window.setInterval(() => {
+      try {
+        port?.postMessage({ t: 'ping' } satisfies PortClientMessage);
+      } catch {
+        /* port already closed */
+      }
+    }, 20000);
+  }
+
+  function stopPing(): void {
+    if (!pingTimer) return;
+    window.clearInterval(pingTimer);
+    pingTimer = 0;
+  }
 
   /* --------------------------- orb: drag / dock / peek --------------------------- */
 
@@ -426,6 +450,7 @@ function boot(): void {
     p.onDisconnect.addListener(() => {
       if (port === p) port = null;
       if (state.streaming) {
+        stopPing();
         const s = state.streaming;
         state.streaming = null;
         state.streamError = '连接中断，请重试';
@@ -567,7 +592,7 @@ function boot(): void {
 
   function renderSessions(): void {
     if (state.conversations.length === 0) {
-      ui.convSelect.innerHTML = '<option value="">（新会话 · 发送第一条消息后创建）</option>';
+      ui.convSelect.innerHTML = '<option value="">新会话</option>';
       return;
     }
     ui.convSelect.innerHTML = state.conversations
@@ -744,6 +769,7 @@ function boot(): void {
     state.messages = [];
     state.assetUrls.clear();
     state.streaming = null;
+    stopPing();
     state.streamError = null;
     state.pendingJobs = 0;
     await refreshConversations();
@@ -776,6 +802,19 @@ function boot(): void {
 
   /* ------------------------------ chat ------------------------------ */
 
+  async function openOptions(route: 'settings' | 'memory' | 'welcome'): Promise<void> {
+    // Let the worker open the tab: window.open from a content script is subject
+    // to the page's popup policy and can be silently blocked.
+    try {
+      await rpc('ui.open', { route });
+      return;
+    } catch {
+      /* fall through to window.open */
+    }
+    const url = `${chrome.runtime.getURL('options.html')}#/${route}`;
+    window.open(url, '_blank');
+  }
+
   function abortStream(): void {
     if (!state.streaming) return;
     try {
@@ -786,6 +825,7 @@ function boot(): void {
   }
 
   async function finishStreaming(): Promise<void> {
+    stopPing();
     if (!state.streaming) return;
     state.streaming = null;
     state.streamError = null;
@@ -795,6 +835,7 @@ function boot(): void {
   }
 
   function onStreamError(message: string): void {
+    stopPing();
     const s = state.streaming;
     state.streaming = null;
     state.streamError = message;
@@ -887,6 +928,7 @@ function boot(): void {
         selection: state.streaming.userSelection,
         assetIds,
       } satisfies PortClientMessage);
+      startPing();
     } catch {
       onStreamError('无法连接后台，请刷新页面重试');
     }
@@ -1026,10 +1068,10 @@ function boot(): void {
         exportMarkdown();
         break;
       case 'memory':
-        window.open(`${chrome.runtime.getURL('options.html')}#/memory`, '_blank');
+        void openOptions('memory');
         break;
       case 'settings':
-        window.open(`${chrome.runtime.getURL('options.html')}#/settings`, '_blank');
+        void openOptions('settings');
         break;
       case 'run-jobs':
         void runJobs();
