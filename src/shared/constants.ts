@@ -63,7 +63,6 @@ export const DEFAULT_CONFIG: AppConfig = {
   },
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
   ui: {
-    closeBehavior: 'ask',
     autoExtract: true,
     extractEveryN: 2,
     speechEnabled: true,

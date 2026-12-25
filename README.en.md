@@ -12,9 +12,9 @@ SightChat is a Manifest V3 browser extension: select text on any webpage, ask qu
 - **Isolated conversations**: multiple sessions, each with its **own messages, summary, long-term memories and profile**. Deleting a session deletes all of its memories (single-transaction cascade).
 - **Three-layer memory**: last 10 rounds of raw messages + rolling summary; asynchronously extracted long-term memories (vector recall with similarity threshold, time decay and de-duplication); incrementally patched user profile.
 - **Streaming + Markdown**: SSE streaming with a strict sanitizing Markdown renderer. Every answer shows how many memories / tokens were injected.
-- **Image input**: paste or upload (auto-compressed to 1536px), sent in OpenAI multimodal format; warns when the model's vision support is unknown.
-- **Voice input**: browser Web Speech API → text, no LLM involved.
-- **Export**: export the current chat as Markdown; export / import memory backups as JSON.
+- **Image input**: click the image icon or paste (auto-compressed to 1536px), sent in OpenAI multimodal format; warns when the model's vision support is unknown.
+- **Voice input**: click the voice icon to use the browser Web Speech API → text, no LLM involved.
+- **Export**: asks the model to turn the current chat into a structured Markdown document (summary, conclusions, steps) and downloads it; export / import memory backups as JSON.
 - **Works in 3 steps**: built-in provider templates; local embedding model (transformers.js) runs inside the browser with no extra key.
 
 ## Install

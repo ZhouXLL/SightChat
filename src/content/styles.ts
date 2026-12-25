@@ -58,6 +58,7 @@ export const PANEL_CSS = `
 .sc-conv:focus-visible { border-color: #a5b4fc; }
 .sc-sessions button { border: none; background: transparent; border-radius: 8px; padding: 5px 8px; font-size: 12px; color: #6b7280; white-space: nowrap; transition: background .15s ease, color .15s ease; }
 .sc-sessions button:hover { background: #eef2ff; color: #4f46e5; }
+.sc-sessions button:disabled { opacity: .55; cursor: default; background: transparent; color: #6b7280; }
 
 .sc-jobs { display: flex; align-items: center; gap: 8px; padding: 6px 14px; background: #eef2ff; color: #4338ca; font-size: 12px; border-bottom: 1px solid #e0e7ff; }
 .sc-jobs button { margin-left: auto; border: none; background: #fff; color: #4338ca; border-radius: 7px; padding: 3px 10px; font-size: 12px; box-shadow: 0 1px 2px rgba(67, 56, 202, .12); }
@@ -122,7 +123,8 @@ export const PANEL_CSS = `
 .sc-input { display: block; width: 100%; border: none; border-radius: 0; padding: 2px; font: inherit; font-size: 13px; line-height: 1.55; resize: none; outline: none; max-height: 150px; background: transparent; color: #1f2330; }
 .sc-input::placeholder { color: #9ca3af; }
 .sc-tools { display: flex; align-items: center; gap: 2px; margin-top: 6px; }
-.sc-tools button.sc-ibtn { border: none; background: transparent; color: #6b7280; border-radius: 8px; padding: 4px 9px; font-size: 12px; transition: background .15s ease, color .15s ease; }
+.sc-tools button.sc-ibtn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: none; background: transparent; color: #6b7280; border-radius: 8px; padding: 0; transition: background .15s ease, color .15s ease; }
+.sc-tools button.sc-ibtn svg { display: block; }
 .sc-tools button.sc-ibtn:hover { background: #f3f4f6; color: #111827; }
 .sc-tools button.sc-active { background: #fee2e2; color: #b91c1c; }
 .sc-send { border: none; background: #6366f1; color: #fff; border-radius: 9px; padding: 5px 15px; font-size: 12px; font-weight: 600; letter-spacing: .5px; transition: background .15s ease; }
@@ -138,20 +140,6 @@ export const PANEL_CSS = `
 .sc-switch input:checked + .sc-switch-track { background: #6366f1; }
 .sc-switch input:checked + .sc-switch-track::after { transform: translateX(11px); }
 .sc-switch input:focus-visible + .sc-switch-track { outline: 2px solid #a5b4fc; outline-offset: 1px; }
-
-/* modal */
-.sc-modal { pointer-events: auto; position: fixed; inset: 0; background: rgba(15, 23, 42, .45); display: flex; align-items: center; justify-content: center; z-index: 10; }
-.sc-modal-box { width: 340px; max-width: calc(100vw - 48px); background: #fff; border-radius: 16px; padding: 18px; box-shadow: 0 20px 60px rgba(15, 23, 42, .3); }
-.sc-modal-title { font-weight: 600; font-size: 15px; margin-bottom: 8px; color: #111827; }
-.sc-modal-body { font-size: 13px; color: #4b5563; white-space: pre-wrap; }
-.sc-modal-check { display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 12px; color: #4b5563; }
-.sc-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-.sc-modal-actions button { border: 1px solid #e5e7eb; background: #fff; border-radius: 9px; padding: 6px 14px; font-size: 13px; color: #374151; }
-.sc-modal-actions button:hover { border-color: #d1d5db; background: #f9fafb; }
-.sc-primary { background: #6366f1 !important; border-color: #6366f1 !important; color: #fff !important; }
-.sc-primary:hover { background: #4f46e5 !important; border-color: #4f46e5 !important; }
-.sc-danger { color: #b91c1c !important; border-color: #fca5a5 !important; }
-.sc-danger:hover { background: #fef2f2 !important; }
 
 /* toast */
 .sc-toast { pointer-events: none; position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%); background: rgba(17, 24, 39, .92); color: #fff; font-size: 12px; border-radius: 999px; padding: 7px 16px; z-index: 20; max-width: 80vw; box-shadow: 0 6px 20px rgba(15, 23, 42, .25); }

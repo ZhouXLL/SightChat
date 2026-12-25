@@ -83,8 +83,6 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
       `<option value="${esc(m.id)}" ${config.embedding.localModel === m.id ? 'selected' : ''}>${esc(m.label)}</option>`,
   ).join('');
 
-  const closeBehavior = config.ui.closeBehavior;
-
   view.innerHTML = `
     <div class="page-head">
       <h1>设置</h1>
@@ -152,13 +150,6 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
         <div>
           <label><span class="lbl">抽取频率（每 N 轮）</span><input id="ui-every" type="number" min="1" max="20" value="${config.ui.extractEveryN}" /></label>
           <label><span class="lbl">语音识别语言</span><input id="ui-speech-lang" type="text" value="${esc(config.ui.speechLang)}" /></label>
-          <label><span class="lbl">关闭面板时</span>
-            <select id="ui-close">
-              <option value="ask" ${closeBehavior === 'ask' ? 'selected' : ''}>每次询问</option>
-              <option value="keep" ${closeBehavior === 'keep' ? 'selected' : ''}>保留会话</option>
-              <option value="clear" ${closeBehavior === 'clear' ? 'selected' : ''}>清空本次会话</option>
-            </select>
-          </label>
         </div>
       </div>
     </section>
@@ -307,8 +298,6 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
         extractEveryN: Math.max(1, Math.min(20, Math.floor(num('ui-every', 2)))),
         summaryEnabled: input('ui-summary').checked,
         autoPopup: input('ui-autopopup').checked,
-        closeBehavior: (document.getElementById('ui-close') as HTMLSelectElement)
-          .value as AppConfig['ui']['closeBehavior'],
         speechEnabled: input('ui-speech').checked,
         speechLang: input('ui-speech-lang').value.trim() || 'zh-CN',
         includePageUrl: input('ui-url').checked,

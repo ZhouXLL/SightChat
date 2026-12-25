@@ -11,8 +11,12 @@ export function mergeConfig(raw: unknown): AppConfig {
   // v4: the old 1024-token default cut long answers off; lift configs still on it.
   const storedVersion = typeof r.version === 'number' ? r.version : 0;
   if (storedVersion < 4 && llm.maxTokens === 1024) llm.maxTokens = base.llm.maxTokens;
+  // `closeBehavior` is gone: closing the panel only hides it, sessions are
+  // deleted explicitly from the session bar.
+  const uiRaw: Record<string, unknown> = { ...base.ui, ...(r.ui ?? {}) };
+  delete uiRaw.closeBehavior;
   const embedding = { ...base.embedding, ...(r.embedding ?? {}) };
-  const ui = { ...base.ui, ...(r.ui ?? {}) };
+  const ui = uiRaw as unknown as AppConfig['ui'];
   return {
     ...base,
     ...r,
@@ -65,7 +69,6 @@ export function toPublicConfig(config: AppConfig): PublicConfig {
     includePageUrl: config.ui.includePageUrl,
     autoExtract: config.ui.autoExtract,
     extractEveryN: config.ui.extractEveryN,
-    closeBehavior: config.ui.closeBehavior,
     autoPopup: config.ui.autoPopup,
     systemPrompt: config.systemPrompt,
     hasLlm: hasLlm(config),

@@ -104,7 +104,6 @@ export interface JobRecord {
 /* ---------- configuration ---------- */
 
 export type EmbeddingProviderKind = 'api' | 'local';
-export type CloseBehavior = 'ask' | 'keep' | 'clear';
 
 export interface LlmConfig {
   baseUrl: string;
@@ -126,7 +125,6 @@ export interface EmbeddingConfig {
 }
 
 export interface UiPrefs {
-  closeBehavior: CloseBehavior;
   autoExtract: boolean;
   extractEveryN: number;
   speechEnabled: boolean;
@@ -156,7 +154,6 @@ export interface PublicConfig {
   includePageUrl: boolean;
   autoExtract: boolean;
   extractEveryN: number;
-  closeBehavior: CloseBehavior;
   autoPopup: boolean;
   systemPrompt: string;
   hasLlm: boolean;

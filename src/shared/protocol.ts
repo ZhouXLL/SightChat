@@ -67,6 +67,7 @@ export interface RpcRequestMap {
   'sessions.delete': { id: string };
   'sessions.messages': { id: string };
   'sessions.detail': { id: string };
+  'sessions.exportMarkdown': { id: string };
   'assets.put': { conversationId: string; dataUrl: string; width: number; height: number };
   'assets.get': { ids: string[] };
   'jobs.pending': { conversationId: string };
@@ -99,6 +100,7 @@ export interface RpcResultMap {
   'sessions.delete': { deleted: boolean };
   'sessions.messages': Message[];
   'sessions.detail': SessionsDetail;
+  'sessions.exportMarkdown': { markdown: string };
   'assets.put': { id: string };
   'assets.get': Array<{ id: string; dataUrl: string }>;
   'jobs.pending': { pending: number };

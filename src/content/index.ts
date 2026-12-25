@@ -10,7 +10,7 @@ import type {
   RpcResultMap,
 } from '../shared/protocol';
 import type { Conversation, InjectedMeta, Message, PublicConfig } from '../shared/types';
-import { conversationToMarkdown, downloadText } from './export';
+import { downloadText } from './export';
 import { compressImageFile } from './image';
 import { isSpeechSupported, SpeechInput } from './speech';
 import { PANEL_CSS } from './styles';
@@ -55,7 +55,6 @@ interface Ui {
   speechBtn: HTMLButtonElement;
   fileInput: HTMLInputElement;
   autoPopup: HTMLInputElement;
-  modal: HTMLElement;
   toast: HTMLElement;
 }
 
@@ -73,6 +72,11 @@ const state = {
   streamErrorCode: null as string | null,
   pendingJobs: 0,
 };
+
+const ICON_MIC =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path d="M8 21h8"/></svg>';
+const ICON_STOP =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" stroke="none" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
 
 const PANEL_HTML = `
   <div class="sc-root">
@@ -96,7 +100,7 @@ const PANEL_HTML = `
         <button type="button" data-act="new-conv" title="新建">＋</button>
         <button type="button" data-act="rename-conv" title="重命名">改名</button>
         <button type="button" data-act="del-conv" title="删除">删除</button>
-        <button type="button" data-act="export-md" title="导出 Markdown">导出</button>
+        <button type="button" data-act="export-md" title="让模型整理成 Markdown 文档并下载">导出</button>
       </div>
 
       <div class="sc-jobs" hidden>
@@ -111,8 +115,8 @@ const PANEL_HTML = `
         <div class="sc-box">
           <textarea class="sc-input" rows="1" placeholder="输入问题…"></textarea>
           <div class="sc-tools">
-            <button type="button" class="sc-ibtn" data-act="image" title="上传图片">图片</button>
-            <button type="button" class="sc-ibtn" data-act="speech" title="语音输入">语音</button>
+            <button type="button" class="sc-ibtn" data-act="image" title="上传图片" aria-label="上传图片"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 16l-5-5-8 8"/></svg></button>
+            <button type="button" class="sc-ibtn" data-act="speech" title="语音输入" aria-label="语音输入"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path d="M8 21h8"/></svg></button>
             <input type="file" class="sc-file" accept="image/*" hidden />
             <span class="sc-grow"></span>
             <button type="button" data-act="send" class="sc-send">发送</button>
@@ -128,7 +132,6 @@ const PANEL_HTML = `
       </div>
     </section>
 
-    <div class="sc-modal" hidden></div>
     <div class="sc-toast" hidden></div>
   </div>
 `;
@@ -175,7 +178,6 @@ function boot(): void {
     speechBtn: q<HTMLButtonElement>('[data-act="speech"]'),
     fileInput: q<HTMLInputElement>('.sc-file'),
     autoPopup: q<HTMLInputElement>('.sc-auto-popup'),
-    modal: q<HTMLElement>('.sc-modal'),
     toast: q<HTMLElement>('.sc-toast'),
   };
 
@@ -394,53 +396,6 @@ function boot(): void {
     if (force || el.scrollHeight - el.scrollTop - el.clientHeight < 80) el.scrollTop = el.scrollHeight;
   }
 
-  interface ModalButton {
-    label: string;
-    value: string | null;
-    cls?: string;
-  }
-
-  function openModal(opts: {
-    title: string;
-    body: string;
-    checkbox?: string;
-    buttons: ModalButton[];
-  }): Promise<{ value: string | null; checked: boolean }> {
-    return new Promise((resolve) => {
-      ui.modal.innerHTML = `
-        <div class="sc-modal-box" role="dialog" aria-modal="true">
-          <div class="sc-modal-title">${escapeHtml(opts.title)}</div>
-          <div class="sc-modal-body">${escapeHtml(opts.body)}</div>
-          ${opts.checkbox ? `<label class="sc-modal-check"><input type="checkbox"><span>${escapeHtml(opts.checkbox)}</span></label>` : ''}
-          <div class="sc-modal-actions">
-            ${opts.buttons.map((b) => `<button type="button" data-mv="${b.value === null ? '' : escapeHtml(b.value)}" class="${b.cls ?? ''}">${escapeHtml(b.label)}</button>`).join('')}
-          </div>
-        </div>`;
-      ui.modal.hidden = false;
-      const onKey = (e: KeyboardEvent): void => {
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          finish(null);
-        }
-      };
-      const finish = (value: string | null): void => {
-        const checked =
-          (ui.modal.querySelector('.sc-modal-check input') as HTMLInputElement | null)?.checked ?? false;
-        ui.modal.hidden = true;
-        ui.modal.innerHTML = '';
-        document.removeEventListener('keydown', onKey, true);
-        resolve({ value, checked });
-      };
-      document.addEventListener('keydown', onKey, true);
-      ui.modal.querySelectorAll('button[data-mv]').forEach((b) => {
-        b.addEventListener('click', () => {
-          const raw = (b as HTMLElement).dataset.mv;
-          finish(raw === '' ? null : (raw ?? null));
-        });
-      });
-    });
-  }
-
   /* ------------------------------ port ------------------------------ */
 
   function ensurePort(): chrome.runtime.Port {
@@ -647,7 +602,14 @@ function boot(): void {
   function renderTools(): void {
     ui.sendBtn.textContent = state.streaming ? '停止' : '发送';
     ui.speechBtn.classList.toggle('sc-active', speech.active);
-    ui.speechBtn.textContent = speech.active ? '停止' : '语音';
+    const speechMode = speech.active ? 'on' : 'off';
+    if (ui.speechBtn.dataset.mode !== speechMode) {
+      ui.speechBtn.dataset.mode = speechMode;
+      ui.speechBtn.innerHTML = speech.active ? ICON_STOP : ICON_MIC;
+      const label = speech.active ? '停止语音输入' : '语音输入';
+      ui.speechBtn.title = label;
+      ui.speechBtn.setAttribute('aria-label', label);
+    }
     ui.ball.classList.toggle('sc-has-sel', Boolean(state.selection) && !state.open && !state.images.length);
     const auto = state.config?.autoPopup ?? true;
     ui.ball.classList.toggle('sc-off', !auto);
@@ -811,17 +773,37 @@ function boot(): void {
     }
   }
 
-  function exportMarkdown(): void {
+  let exporting = false;
+
+  async function exportMarkdown(): Promise<void> {
+    if (exporting) return;
     const conv = state.conversations.find((c) => c.id === state.convId);
     if (!conv || state.messages.length === 0) {
-      showToast('暂无可导出的内容');
+      showToast('暂无可整理的内容');
       return;
     }
-    const md = conversationToMarkdown(conv, state.messages);
-    const safeTitle = (conv.title || 'sightchat').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40);
-    const date = new Date().toISOString().slice(0, 10);
-    downloadText(`sightchat-${safeTitle}-${date}.md`, md, 'text/markdown');
-    showToast('已导出 Markdown');
+    exporting = true;
+    const btn = ui.shadow.querySelector('[data-act="export-md"]') as HTMLButtonElement | null;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '整理中…';
+    }
+    try {
+      const res = await rpc('sessions.exportMarkdown', { id: conv.id });
+      const safeTitle = (conv.title || 'sightchat').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40);
+      const date = new Date().toISOString().slice(0, 10);
+      const body = res.markdown.endsWith('\n') ? res.markdown : `${res.markdown}\n`;
+      downloadText(`sightchat-${safeTitle}-${date}.md`, body, 'text/markdown');
+      showToast('已生成 Markdown 文档');
+    } catch (err) {
+      showToast(`导出失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      exporting = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '导出';
+      }
+    }
   }
 
   /* ------------------------------ chat ------------------------------ */
@@ -967,43 +949,8 @@ function boot(): void {
     await sendMessage();
   }
 
-  async function requestClose(): Promise<void> {
-    const conv = state.conversations.find((c) => c.id === state.convId);
-    const behavior = state.config?.closeBehavior ?? 'ask';
-    if (!conv || state.messages.length === 0) {
-      closePanel();
-      return;
-    }
-    if (behavior === 'keep') {
-      closePanel();
-      return;
-    }
-    if (behavior === 'clear') {
-      await deleteCurrentConversation();
-      closePanel();
-      return;
-    }
-    const res = await openModal({
-      title: '清空本次会话？',
-      body: `会话「${conv.title}」的消息和记忆将被删除，无法恢复。`,
-      checkbox: '记住选择',
-      buttons: [
-        { label: '取消', value: null },
-        { label: '保留', value: 'keep', cls: 'sc-primary' },
-        { label: '清空', value: 'clear', cls: 'sc-danger' },
-      ],
-    });
-    if (res.value === null) return;
-    if (res.checked) {
-      try {
-        state.config = await rpc('ui.set', {
-          patch: { closeBehavior: res.value === 'keep' ? 'keep' : 'clear' },
-        });
-      } catch {
-        /* preference is best-effort */
-      }
-    }
-    if (res.value === 'clear') await deleteCurrentConversation();
+  /** Closing the panel keeps the session saved; only the 删除 button deletes it. */
+  function requestClose(): void {
     closePanel();
   }
 
@@ -1066,11 +1013,11 @@ function boot(): void {
       case 'ball':
         if (Date.now() - dragEndedAt < 350) break;
         // Click toggles the panel; press-and-drag moves the orb.
-        if (state.open) void requestClose();
+        if (state.open) requestClose();
         else void openPanel();
         break;
       case 'close':
-        void requestClose();
+        requestClose();
         break;
       case 'new-conv':
         void createNewConversation();
@@ -1090,7 +1037,7 @@ function boot(): void {
         break;
       }
       case 'export-md':
-        exportMarkdown();
+        void exportMarkdown();
         break;
       case 'memory':
         void openOptions('memory');

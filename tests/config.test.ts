@@ -32,4 +32,13 @@ describe('mergeConfig', () => {
     expect(mergeConfig({ version: 3, llm: { maxTokens: 8192 } }).llm.maxTokens).toBe(8192);
     expect(mergeConfig({ version: 3, llm: { maxTokens: 0 } }).llm.maxTokens).toBe(0);
   });
+
+  it('drops the removed closeBehavior preference from stored ui prefs', () => {
+    const merged = mergeConfig({
+      ui: { closeBehavior: 'clear', autoPopup: false, speechEnabled: true },
+    });
+    expect('closeBehavior' in merged.ui).toBe(false);
+    expect(merged.ui.autoPopup).toBe(false);
+    expect(merged.ui.speechEnabled).toBe(true);
+  });
 });

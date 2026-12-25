@@ -1,4 +1,5 @@
 import {
+  CHAT_REQUEST_TIMEOUT_MS,
   MAX_SELECTION_CHARS,
   MIN_KEEP_ROUNDS,
   PORT_NAME,
@@ -52,6 +53,7 @@ import {
   renameConversation,
 } from '../storage/repo';
 import { embedTexts } from './embedding';
+import { buildExportMessages, stripMarkdownFence } from './exportdoc';
 import {
   looksLikeContextOverflow,
   looksLikeImageRejection,
@@ -555,6 +557,31 @@ async function handleRpc(req: RpcRequest): Promise<unknown> {
       const pending = await countPendingJobs(req.args.conversationId);
       kickQueue();
       return { ran: pending };
+    }
+    case 'sessions.exportMarkdown': {
+      const conv = await getConversation(req.args.id);
+      if (!conv) throw new ApiError('not_found', '会话不存在');
+      const config = await loadConfig();
+      if (!hasLlm(config)) throw new ApiError('not_configured', '请先配置模型 API');
+      const messages = await getMessages(req.args.id);
+      if (!messages.some((m) => m.content.trim())) throw new ApiError('empty', '会话没有可整理的内容');
+      let result: Awaited<ReturnType<typeof streamChat>>;
+      startKeepAlive();
+      try {
+        result = await streamChat(
+          config.llm,
+          buildExportMessages(conv, messages),
+          AbortSignal.timeout(CHAT_REQUEST_TIMEOUT_MS),
+          () => {},
+        );
+      } catch (err) {
+        throw await enrichFetchError(err, config.llm.baseUrl);
+      } finally {
+        stopKeepAlive();
+      }
+      const markdown = stripMarkdownFence(result.text);
+      if (!markdown) throw new ApiError('empty', '模型没有返回内容');
+      return { markdown };
     }
     case 'test.llm': {
       const config = await loadConfig();
