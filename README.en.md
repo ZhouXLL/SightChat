@@ -42,7 +42,7 @@ Load `dist/` as an unpacked extension.
 2. **Embedding**: keep the default local model (downloads ~23 MB once, no key needed) or switch to your own Embedding API.
 3. Accept the privacy note and click **Finish**.
 
-A floating orb appears on the right edge of web pages: **select any text with the mouse and the chat panel pops up automatically with the selection attached**. Click the orb to open or collapse the panel at any time; the "auto popup on selection" switch in the panel footer (or in Settings) turns the auto popup off, after which only the orb opens the panel.
+A floating orb appears on the right edge of web pages: **select any text with the mouse and the chat panel pops up automatically with the selection attached**. Click the orb to open or collapse the panel at any time; press and drag it to move it anywhere (dropping it at the left/right edge docks it, and it half-hides once the pointer leaves). The "auto popup on selection" switch in the panel footer (or in Settings) turns the auto popup off.
 
 > ⚠️ **Load the `dist/` folder** (the root `manifest.json` is build input; the repo root is not a loadable extension). Reload already-open tabs once after installing or rebuilding.
 

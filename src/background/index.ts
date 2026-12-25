@@ -154,7 +154,7 @@ async function handleChat(port: chrome.runtime.Port, msg: PortChatMessage): Prom
         t: 'error',
         runId,
         code: 'not_configured',
-        message: '尚未完成模型配置，请先到设置页填写接口地址、密钥与模型。',
+        message: '尚未配置模型，请先到设置页填写。',
       });
       return;
     }
@@ -273,14 +273,14 @@ async function handleChat(port: chrome.runtime.Port, msg: PortChatMessage): Prom
           if (recallList.length > 0) recallList = [];
           else if (history.length > MIN_KEEP_ROUNDS) history = history.slice(-MIN_KEEP_ROUNDS);
           contextWindow = Math.max(2048, Math.floor(contextWindow * 0.6));
-          notice = '请求超出模型上下文上限，已自动压缩记忆与历史后重试一次。';
+          notice = '已自动压缩上下文并重试';
           continue;
         }
         // 400 + image parts rejected: drop the images, retry once, tell the user why.
         if (isHttp400 && !imageRetried && includeImages && looksLikeImageRejection(detail)) {
           imageRetried = true;
           includeImages = false;
-          notice = '当前模型似乎不支持图片输入，已去掉图片重试；请到设置页确认该模型的视觉能力。';
+          notice = '模型不支持图片，已去掉图片重试';
           continue;
         }
         throw err;

@@ -89,7 +89,7 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
     <div class="page-head">
       <div>
         <h1>设置</h1>
-        <p class="hint">所有配置只保存在本机 chrome.storage.local，不会上传。</p>
+        <p class="hint">配置仅保存在本机。</p>
       </div>
     </div>
 
@@ -123,8 +123,8 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
       </div>
       <div id="emb-local-box">
         <label><span class="lbl">本地模型</span><select id="emb-local-model">${localModelOptions}</select></label>
-        <label><span class="lbl">模型镜像（可选，国内网络可填 https://hf-mirror.com）</span><input id="emb-mirror" type="text" value="${esc(config.embedding.localMirror)}" /></label>
-        <p class="hint">本地模型通过 offscreen 文档运行，首次使用会下载模型文件并缓存到浏览器。</p>
+        <label><span class="lbl">模型镜像（可选）</span><input id="emb-mirror" type="text" placeholder="https://hf-mirror.com" value="${esc(config.embedding.localMirror)}" /></label>
+        <p class="hint">首次使用会下载模型并缓存。</p>
       </div>
       <div id="emb-api-box">
         <label><span class="lbl">接口地址</span><input id="emb-base" type="text" placeholder="https://api.openai.com/v1" value="${esc(config.embedding.baseUrl)}" /></label>
@@ -139,41 +139,31 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
 
     <section class="card">
       <h2>记忆与交互</h2>
-      <label class="check"><input type="checkbox" id="ui-auto" ${config.ui.autoExtract ? 'checked' : ''} /> 后台自动抽取长期记忆（关闭后改为手动整理）</label>
+      <label class="check"><input type="checkbox" id="ui-auto" ${config.ui.autoExtract ? 'checked' : ''} /> 自动抽取长期记忆</label>
       <label style="max-width:220px"><span class="lbl">抽取频率（每 N 轮）</span><input id="ui-every" type="number" min="1" max="20" value="${config.ui.extractEveryN}" /></label>
-      <label class="check"><input type="checkbox" id="ui-summary" ${config.ui.summaryEnabled ? 'checked' : ''} /> 超出窗口后自动生成增量会话摘要</label>
-      <label class="check"><input type="checkbox" id="ui-autopopup" ${config.ui.autoPopup ? 'checked' : ''} /> 划词后自动弹出对话面板（关闭后仅通过右侧悬浮球打开）</label>
+      <label class="check"><input type="checkbox" id="ui-summary" ${config.ui.summaryEnabled ? 'checked' : ''} /> 自动生成会话摘要</label>
+      <label class="check"><input type="checkbox" id="ui-autopopup" ${config.ui.autoPopup ? 'checked' : ''} /> 划词后自动弹出面板</label>
       <label><span class="lbl">关闭面板时</span>
         <select id="ui-close">
           <option value="ask" ${closeBehavior === 'ask' ? 'selected' : ''}>每次询问</option>
           <option value="keep" ${closeBehavior === 'keep' ? 'selected' : ''}>保留会话</option>
-          <option value="clear" ${closeBehavior === 'clear' ? 'selected' : ''}>清空本次会话（删除会话与记忆）</option>
+          <option value="clear" ${closeBehavior === 'clear' ? 'selected' : ''}>清空本次会话</option>
         </select>
       </label>
-      <label class="check"><input type="checkbox" id="ui-speech" ${config.ui.speechEnabled ? 'checked' : ''} /> 启用语音输入（浏览器 Web Speech API）</label>
+      <label class="check"><input type="checkbox" id="ui-speech" ${config.ui.speechEnabled ? 'checked' : ''} /> 启用语音输入</label>
       <label style="max-width:220px"><span class="lbl">语音识别语言</span><input id="ui-speech-lang" type="text" value="${esc(config.ui.speechLang)}" /></label>
-      <label class="check"><input type="checkbox" id="ui-url" ${config.ui.includePageUrl ? 'checked' : ''} /> 创建会话时记录页面 URL 与标题（会随请求发送给模型 API）</label>
-    </section>
-
-    <section class="card">
-      <h2>隐私说明</h2>
-      <ul class="plain">
-        <li>SightChat 不会收集、上传你的 API Key、对话、记忆向量；插件没有后端服务。</li>
-        <li>所有数据只保存在本机：配置在 chrome.storage.local，会话 / 记忆 / 向量 / 画像在 IndexedDB。</li>
-        <li>清除浏览器扩展数据会删除全部本地记忆、会话与配置。</li>
-        <li>外部请求只有三类：你配置的模型 API、本地 embedding 模型下载、浏览器内置语音识别（Chrome 的 Web Speech API 会把音频发给浏览器厂商服务器）。</li>
-      </ul>
+      <label class="check"><input type="checkbox" id="ui-url" ${config.ui.includePageUrl ? 'checked' : ''} /> 记录页面 URL 与标题</label>
     </section>
 
     <section class="card">
       <h2>数据</h2>
       <div class="row" style="margin-bottom:8px">
-        <button class="btn" id="btn-reembed" type="button">重建全部记忆向量</button>
-        <span class="hint" id="reembed-result">切换 Embedding 模型后，旧向量不再可比，需要重建才能被召回。</span>
+        <button class="btn" id="btn-reembed" type="button">重建记忆向量</button>
+        <span class="hint" id="reembed-result">更换 Embedding 模型后需重建</span>
       </div>
       <div class="row">
         <button class="btn danger" id="btn-reset" type="button">重置全部数据</button>
-        <span class="hint">会清空全部会话、记忆、向量、画像与配置，并回到引导页。</span>
+        <span class="hint">清空全部本地数据并重新引导</span>
       </div>
     </section>
 
@@ -288,9 +278,7 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
         /* listing failed: skip the rebuild prompt */
       }
       if (total === 0) return;
-      const ok = window.confirm(
-        `Embedding 模型已变更，已有 ${total} 条记忆的向量基于旧模型，必须重建后才能被召回。\n现在开始重建吗？（选择"取消"可稍后在「数据 → 重建全部记忆向量」手动执行）`,
-      );
+      const ok = window.confirm(`Embedding 模型已变更，${total} 条旧记忆需重建向量。\n现在重建？`);
       if (!ok) return;
       await runReembed('reembed-result');
     }
@@ -321,7 +309,7 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
     const next = readForm();
     const out = document.getElementById('emb-result') as HTMLElement;
     out.className = 'hint';
-    out.textContent = '正在测试（本地模型首次会下载，请耐心等待）…';
+    out.textContent = '正在测试…';
     await persist(next);
     await requestOrigins(next);
     try {
@@ -338,9 +326,9 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
     const out = document.getElementById(outId) as HTMLElement | null;
     if (out) {
       out.className = 'hint';
-      out.textContent = '正在重建记忆向量（本地模型首次会下载，请耐心等待）…';
+      out.textContent = '正在重建…';
     }
-    toast('开始重建记忆向量…', 'info');
+    toast('开始重建…', 'info');
     try {
       const res = await rebuildAllVectors();
       const text = `已更新 ${res.updated} 条，无需更新 ${res.skipped} 条${res.failed ? `，${res.failed} 个会话失败` : ''}`;
@@ -360,17 +348,13 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
   }
 
   document.getElementById('btn-reembed')?.addEventListener('click', async () => {
-    const ok = window.confirm(
-      '将为所有会话中「模型不等于当前 Embedding 配置」的记忆重新计算向量。\n大量记忆时可能需要几分钟，且会消耗 Embedding API 额度。继续吗？',
-    );
-    if (!ok) return;
+    if (!window.confirm('重新计算所有旧记忆的向量，可能耗时并消耗 Embedding 额度。继续？')) return;
     await runReembed('reembed-result');
   });
 
   document.getElementById('btn-reset')?.addEventListener('click', async () => {
-    if (!window.confirm('确定要重置全部数据吗？\n这会删除所有会话、记忆、向量、画像与配置，且无法恢复。'))
-      return;
-    if (!window.confirm('再次确认：删除后无法恢复，继续吗？')) return;
+    if (!window.confirm('重置全部数据？此操作无法恢复。')) return;
+    if (!window.confirm('再次确认：删除后无法恢复。')) return;
     await deleteDatabase().catch(() => {});
     await chrome.storage.local.clear();
     toast('已重置，即将重新加载', 'ok');

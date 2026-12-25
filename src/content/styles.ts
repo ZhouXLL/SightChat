@@ -14,18 +14,23 @@ export const PANEL_CSS = `
 .sc-root [hidden] { display: none !important; }
 .sc-hidden { display: none !important; }
 
-/* floating orb — fully visible on the right edge; slides left of the panel when open */
+/* floating orb — draggable; docks and half-hides only at the left/right edge */
 .sc-ball {
   pointer-events: auto; position: fixed; right: 12px; top: 50%; width: 48px; height: 48px; margin-top: -24px;
   border: none; border-radius: 50%; padding: 0;
   background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff;
   display: flex; align-items: center; justify-content: center;
   box-shadow: 0 4px 16px rgba(79, 70, 229, .38), 0 0 0 3px rgba(255, 255, 255, .85);
-  transition: transform .16s ease, box-shadow .16s ease, right .2s ease, background .2s ease;
+  transition: transform .18s ease, box-shadow .16s ease, background .2s ease, border-radius .18s ease;
+  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; will-change: transform;
 }
-.sc-ball:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(79, 70, 229, .5), 0 0 0 3px rgba(255, 255, 255, .95); }
-.sc-ball:active { transform: scale(.95); }
-.sc-ball.sc-open { right: calc(min(400px, 100vw - 24px) + 26px); }
+.sc-ball:hover { box-shadow: 0 6px 20px rgba(79, 70, 229, .5), 0 0 0 3px rgba(255, 255, 255, .95); }
+.sc-ball:active { cursor: grabbing; }
+.sc-ball.sc-dock-left { border-radius: 0 24px 24px 0; }
+.sc-ball.sc-dock-right { border-radius: 24px 0 0 24px; }
+.sc-ball.sc-dock-left.sc-peek { transform: translateX(-36px); }
+.sc-ball.sc-dock-right.sc-peek { transform: translateX(36px); }
+.sc-ball.sc-dragging { transition: none; transform: scale(1.06); cursor: grabbing; }
 .sc-ball.sc-off { background: linear-gradient(135deg, #9ca3af, #6b7280); box-shadow: 0 4px 14px rgba(55, 65, 81, .32), 0 0 0 3px rgba(255, 255, 255, .85); }
 .sc-ball-dot { position: absolute; left: 4px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: #fbbf24; border: 2px solid #fff; display: none; }
 .sc-ball.sc-has-sel .sc-ball-dot { display: block; }

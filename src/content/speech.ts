@@ -49,10 +49,10 @@ export interface SpeechCallbacks {
 }
 
 const ERROR_TEXT: Record<string, string> = {
-  'not-allowed': '麦克风权限被拒绝，请在浏览器地址栏允许麦克风访问',
-  'service-not-allowed': '浏览器不允许使用语音识别服务',
-  'no-speech': '没有检测到语音',
-  network: '语音识别服务不可用（浏览器内置识别需要联网）',
+  'not-allowed': '麦克风权限被拒绝',
+  'service-not-allowed': '浏览器不允许使用语音识别',
+  'no-speech': '未检测到语音',
+  network: '语音服务不可用（需联网）',
   'audio-capture': '未检测到可用的麦克风',
   aborted: '语音输入已取消',
 };

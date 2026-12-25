@@ -17,6 +17,13 @@ import { PANEL_CSS } from './styles';
 
 const HOST_ID = 'sightchat-shadow-host';
 const MAX_IMAGES = 4;
+const BALL_SIZE = 48;
+const BALL_MARGIN = 12;
+/** Drop within this many px of the left/right edge to dock the orb there. */
+const BALL_SNAP = 24;
+const BALL_KEY = 'sightchat.ball';
+const PANEL_W = 400;
+const PANEL_GAP = 14;
 
 interface PendingImage {
   dataUrl: string;
@@ -85,10 +92,10 @@ const PANEL_HTML = `
 
       <div class="sc-sessions">
         <select class="sc-conv" title="切换会话"></select>
-        <button type="button" data-act="new-conv" title="新建会话">＋</button>
-        <button type="button" data-act="rename-conv" title="重命名当前会话">改名</button>
-        <button type="button" data-act="del-conv" title="删除当前会话（含记忆）">删除</button>
-        <button type="button" data-act="export-md" title="导出当前会话为 Markdown">导出</button>
+        <button type="button" data-act="new-conv" title="新建">＋</button>
+        <button type="button" data-act="rename-conv" title="重命名">改名</button>
+        <button type="button" data-act="del-conv" title="删除">删除</button>
+        <button type="button" data-act="export-md" title="导出 Markdown">导出</button>
       </div>
 
       <div class="sc-jobs" hidden>
@@ -100,7 +107,7 @@ const PANEL_HTML = `
 
       <div class="sc-compose">
         <div class="sc-chips"></div>
-        <textarea class="sc-input" rows="1" placeholder="输入问题…（Enter 发送，Shift+Enter 换行）"></textarea>
+        <textarea class="sc-input" rows="1" placeholder="输入问题…"></textarea>
         <div class="sc-tools">
           <button type="button" data-act="image" title="上传图片">图片</button>
           <button type="button" data-act="speech" title="语音输入">语音</button>
@@ -110,7 +117,7 @@ const PANEL_HTML = `
         </div>
         <div class="sc-foot">
           <span class="sc-hint">Enter 发送 · Shift+Enter 换行</span>
-          <label class="sc-switch" title="开启后，在网页上用鼠标划选文本会自动弹出本面板；关闭后仅通过右侧悬浮球打开">
+          <label class="sc-switch" title="划词后自动弹出面板">
             <input type="checkbox" class="sc-auto-popup" checked />
             <span class="sc-switch-track"></span>
             <span>划词自动弹出</span>
@@ -175,6 +182,171 @@ function boot(): void {
   let port: chrome.runtime.Port | null = null;
   let toastTimer = 0;
   let rafPending = false;
+
+  /* --------------------------- orb: drag / dock / peek --------------------------- */
+
+  const ball = {
+    x: 0,
+    y: 0,
+    dock: null as 'left' | 'right' | null,
+    hover: false,
+    focus: false,
+    dragging: false,
+  };
+  let dragStart: { id: number; px: number; py: number; bx: number; by: number; moved: boolean } | null = null;
+  /** Timestamp of the last finished drag; the click right after it must not toggle the panel. */
+  let dragEndedAt = 0;
+
+  function clampNum(v: number, min: number, max: number): number {
+    return Math.min(Math.max(v, min), Math.max(min, max));
+  }
+
+  function applyBallPos(x: number, y: number): void {
+    ball.x = clampNum(x, 0, window.innerWidth - BALL_SIZE);
+    ball.y = clampNum(y, 0, window.innerHeight - BALL_SIZE);
+    ui.ball.style.left = `${ball.x}px`;
+    ui.ball.style.top = `${ball.y}px`;
+    ui.ball.style.right = 'auto';
+    ui.ball.style.marginTop = '0';
+  }
+
+  /** A docked orb only exists when it sits flush against the left or right edge. */
+  function updateDock(): void {
+    const vw = window.innerWidth;
+    if (ball.x <= 0.5) ball.dock = 'left';
+    else if (ball.x + BALL_SIZE >= vw - 0.5) ball.dock = 'right';
+    else ball.dock = null;
+    ui.ball.classList.toggle('sc-dock-left', ball.dock === 'left');
+    ui.ball.classList.toggle('sc-dock-right', ball.dock === 'right');
+  }
+
+  /** Half-hide a docked orb only while it is idle and the panel is closed. */
+  function updatePeek(): void {
+    const peek = ball.dock !== null && !state.open && !ball.hover && !ball.focus && !ball.dragging;
+    ui.ball.classList.toggle('sc-peek', peek);
+  }
+
+  /** Keep the panel beside the orb instead of covering it. */
+  function positionPanel(): void {
+    if (!state.open) return;
+    const vw = window.innerWidth;
+    const width = Math.min(PANEL_W, vw - 24);
+    const onRightHalf = ball.x + BALL_SIZE / 2 >= vw / 2;
+    const left = onRightHalf ? ball.x - width - PANEL_GAP : ball.x + BALL_SIZE + PANEL_GAP;
+    ui.panel.style.width = `${width}px`;
+    ui.panel.style.left = `${clampNum(left, 12, vw - width - 12)}px`;
+    ui.panel.style.right = 'auto';
+  }
+
+  function saveBall(): void {
+    try {
+      void chrome.storage.local.set({ [BALL_KEY]: { x: ball.x, y: ball.y, dock: ball.dock } });
+    } catch {
+      /* extension context may be invalidated */
+    }
+  }
+
+  async function initBall(): Promise<void> {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    applyBallPos(vw - BALL_SIZE - BALL_MARGIN, Math.round((vh - BALL_SIZE) / 2));
+    updateDock();
+    try {
+      const got = await chrome.storage.local.get(BALL_KEY);
+      const saved = got[BALL_KEY] as { x?: unknown; y?: unknown; dock?: unknown } | undefined;
+      if (saved && typeof saved.x === 'number' && typeof saved.y === 'number') {
+        const dock = saved.dock === 'left' || saved.dock === 'right' ? saved.dock : null;
+        const x = dock === 'left' ? 0 : dock === 'right' ? window.innerWidth - BALL_SIZE : saved.x;
+        applyBallPos(x, saved.y);
+      }
+    } catch {
+      /* use default position */
+    }
+    updateDock();
+    updatePeek();
+  }
+
+  ui.ball.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // Mouse focus should not keep a docked orb expanded; only keyboard focus does.
+    ball.focus = false;
+    updatePeek();
+    dragStart = { id: e.pointerId, px: e.clientX, py: e.clientY, bx: ball.x, by: ball.y, moved: false };
+    try {
+      ui.ball.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+  });
+
+  ui.ball.addEventListener('pointermove', (e) => {
+    if (!dragStart || e.pointerId !== dragStart.id) return;
+    const dx = e.clientX - dragStart.px;
+    const dy = e.clientY - dragStart.py;
+    if (!dragStart.moved) {
+      if (Math.hypot(dx, dy) < 5) return;
+      dragStart.moved = true;
+      ball.dragging = true;
+      ui.ball.classList.add('sc-dragging');
+      updatePeek();
+    }
+    e.preventDefault();
+    const vw = window.innerWidth;
+    let x = dragStart.bx + dx;
+    const y = dragStart.by + dy;
+    // Magnetic edge: dragging near the left/right border snaps and docks there.
+    if (x <= BALL_SNAP) x = 0;
+    else if (x + BALL_SIZE >= vw - BALL_SNAP) x = vw - BALL_SIZE;
+    applyBallPos(x, y);
+    updateDock();
+  });
+
+  function endDrag(e: PointerEvent): void {
+    if (!dragStart || e.pointerId !== dragStart.id) return;
+    const moved = dragStart.moved;
+    dragStart = null;
+    try {
+      ui.ball.releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    if (!moved) return;
+    ball.dragging = false;
+    ui.ball.classList.remove('sc-dragging');
+    updateDock();
+    updatePeek();
+    saveBall();
+    positionPanel();
+    dragEndedAt = Date.now();
+  }
+
+  ui.ball.addEventListener('pointerup', endDrag);
+  ui.ball.addEventListener('pointercancel', endDrag);
+  ui.ball.addEventListener('pointerenter', () => {
+    ball.hover = true;
+    updatePeek();
+  });
+  ui.ball.addEventListener('pointerleave', () => {
+    ball.hover = false;
+    updatePeek();
+  });
+  ui.ball.addEventListener('focus', () => {
+    ball.focus = ui.ball.matches(':focus-visible');
+    updatePeek();
+  });
+  ui.ball.addEventListener('blur', () => {
+    ball.focus = false;
+    updatePeek();
+  });
+
+  window.addEventListener('resize', () => {
+    const vw = window.innerWidth;
+    const x = ball.dock === 'left' ? 0 : ball.dock === 'right' ? vw - BALL_SIZE : ball.x;
+    applyBallPos(x, ball.y);
+    updateDock();
+    updatePeek();
+    positionPanel();
+  });
 
   /* ------------------------------ helpers ------------------------------ */
 
@@ -256,7 +428,7 @@ function boot(): void {
       if (state.streaming) {
         const s = state.streaming;
         state.streaming = null;
-        state.streamError = '后台连接已断开（service worker 可能被浏览器回收），本轮回答未完成，请重试。';
+        state.streamError = '连接中断，请重试';
         state.selection = s.userSelection;
         ui.input.value = s.userText;
         autoGrow();
@@ -311,16 +483,16 @@ function boot(): void {
   /* ------------------------------ render ------------------------------ */
 
   function metaHtml(meta: InjectedMeta): string {
-    const parts = [`本次注入 ${meta.memoryCount} 条记忆`, `约 ${meta.promptTokensEst} tokens`];
-    if (meta.droppedMemories > 0) parts.push(`裁剪记忆 ${meta.droppedMemories} 条`);
-    if (meta.droppedRounds > 0) parts.push(`裁剪历史 ${meta.droppedRounds} 轮`);
+    const parts = [`记忆 ${meta.memoryCount} 条`, `~${meta.promptTokensEst} tokens`];
+    if (meta.droppedMemories > 0) parts.push(`丢 ${meta.droppedMemories} 条记忆`);
+    if (meta.droppedRounds > 0) parts.push(`丢 ${meta.droppedRounds} 轮历史`);
     if (meta.selectionTruncated) parts.push('选区已截断');
     return `<div class="sc-meta" title="${escapeHtml(meta.memoryIds.join(', '))}">${escapeHtml(parts.join(' · '))}</div>`;
   }
 
   function userMessageHtml(text: string, selection: string, imageUrls: string[]): string {
     const sel = selection
-      ? `<div class="sc-attn">引用选区 ${selection.length} 字：${escapeHtml(selection.replace(/\s+/g, ' ').slice(0, 80))}${selection.length > 80 ? '…' : ''}</div>`
+      ? `<div class="sc-attn">选区 ${selection.length} 字：${escapeHtml(selection.replace(/\s+/g, ' ').slice(0, 80))}${selection.length > 80 ? '…' : ''}</div>`
       : '';
     const imgs = imageUrls.length
       ? `<div class="sc-imgs">${imageUrls.map((u) => `<img class="sc-img" src="${escapeHtml(u)}" alt="图片" />`).join('')}</div>`
@@ -338,7 +510,7 @@ function boot(): void {
     const reasoning = m.reasoning
       ? `<details class="sc-reason"><summary>思考过程</summary><div class="sc-think">${escapeHtml(m.reasoning)}</div></details>`
       : '';
-    const trunc = m.truncated ? '<div class="sc-warn">回答已达到输出上限，可能被截断</div>' : '';
+    const trunc = m.truncated ? '<div class="sc-warn">达到输出上限，可能已截断</div>' : '';
     const meta = m.injected ? metaHtml(m.injected) : '';
     return `<div class="sc-msg sc-assistant">${reasoning}<div class="sc-md">${renderMarkdown(m.content)}</div>${trunc}${meta}</div>`;
   }
@@ -369,17 +541,13 @@ function boot(): void {
     const cfg = state.config;
     if (cfg && !cfg.configured) {
       parts.push(
-        '<div class="sc-guide">还没有配置模型 API。<br />填入你自己的 API Key 后即可开始对话（数据只保存在本机）。<br /><button type="button" data-act="settings">去配置</button></div>',
+        '<div class="sc-guide">尚未配置模型 API<br /><button type="button" data-act="settings">去配置</button></div>',
       );
     } else if (cfg && cfg.configured && !cfg.embeddingReady) {
-      parts.push(
-        '<div class="sc-attn">提示：Embedding 尚未配置，长期记忆功能暂不可用（短期对话不受影响）。</div>',
-      );
+      parts.push('<div class="sc-attn">长期记忆未启用（未配置 Embedding）</div>');
     }
     if (state.messages.length === 0 && !state.streaming && cfg?.configured) {
-      parts.push(
-        '<div class="sc-empty">在网页上用鼠标选中文字，本面板会自动弹出并带入选区。<br />也可以直接提问；每个会话的记忆互相独立。</div>',
-      );
+      parts.push('<div class="sc-empty">选中文字即可提问</div>');
     }
     for (const m of state.messages) parts.push(messageHtml(m));
     const s = state.streaming;
@@ -394,7 +562,7 @@ function boot(): void {
 
   function renderJobs(): void {
     ui.jobsBar.hidden = state.pendingJobs <= 0;
-    ui.jobsText.textContent = state.pendingJobs > 0 ? `有 ${state.pendingJobs} 条记忆待整理` : '';
+    ui.jobsText.textContent = state.pendingJobs > 0 ? `待整理 ${state.pendingJobs} 条` : '';
   }
 
   function renderSessions(): void {
@@ -432,15 +600,11 @@ function boot(): void {
     ui.speechBtn.classList.toggle('sc-active', speech.active);
     ui.speechBtn.textContent = speech.active ? '停止' : '语音';
     ui.ball.classList.toggle('sc-has-sel', Boolean(state.selection) && !state.open && !state.images.length);
-    ui.ball.classList.toggle('sc-open', state.open);
     const auto = state.config?.autoPopup ?? true;
     ui.ball.classList.toggle('sc-off', !auto);
-    ui.ball.title = state.open
-      ? '收起 SightChat 面板'
-      : auto
-        ? '打开 SightChat（划词后会自动弹出）'
-        : '打开 SightChat（划词自动弹出已关闭）';
+    ui.ball.title = state.open ? '收起' : auto ? 'SightChat' : 'SightChat（划词弹窗已关）';
     ui.autoPopup.checked = auto;
+    updatePeek();
   }
 
   function renderAll(): void {
@@ -506,6 +670,8 @@ function boot(): void {
   async function openPanel(): Promise<void> {
     state.open = true;
     ui.panel.hidden = false;
+    positionPanel();
+    updatePeek();
     renderChips();
     renderTools();
     await refreshConfig();
@@ -525,6 +691,7 @@ function boot(): void {
     ui.panel.hidden = true;
     renderTools();
     renderChips();
+    updatePeek();
   }
 
   async function createNewConversation(): Promise<void> {
@@ -588,7 +755,7 @@ function boot(): void {
     if (!state.convId) return;
     try {
       const res = await rpc('jobs.run', { conversationId: state.convId });
-      showToast(res.ran > 0 ? `已开始整理 ${res.ran} 条待处理记忆` : '没有待处理的记忆任务');
+      showToast(res.ran > 0 ? `开始整理 ${res.ran} 条` : '没有待整理任务');
     } catch (err) {
       showToast(`整理失败：${err instanceof Error ? err.message : String(err)}`);
     }
@@ -597,7 +764,7 @@ function boot(): void {
   function exportMarkdown(): void {
     const conv = state.conversations.find((c) => c.id === state.convId);
     if (!conv || state.messages.length === 0) {
-      showToast('当前会话还没有可导出的内容');
+      showToast('暂无可导出的内容');
       return;
     }
     const md = conversationToMarkdown(conv, state.messages);
@@ -721,7 +888,7 @@ function boot(): void {
         assetIds,
       } satisfies PortClientMessage);
     } catch {
-      onStreamError('无法连接后台 service worker，请刷新页面后重试。');
+      onStreamError('无法连接后台，请刷新页面重试');
     }
   }
 
@@ -750,13 +917,13 @@ function boot(): void {
       return;
     }
     const res = await openModal({
-      title: '要清空本次会话吗？',
-      body: `当前会话「${conv.title}」有 ${state.messages.length} 条消息、${conv.memoryCount ?? 0} 条记忆。\n「清空」会删除整个会话及其长期记忆，且无法恢复。`,
-      checkbox: '记住我的选择',
+      title: '清空本次会话？',
+      body: `会话「${conv.title}」的消息和记忆将被删除，无法恢复。`,
+      checkbox: '记住选择',
       buttons: [
         { label: '取消', value: null },
-        { label: '保留会话', value: 'keep', cls: 'sc-primary' },
-        { label: '清空本次会话', value: 'clear', cls: 'sc-danger' },
+        { label: '保留', value: 'keep', cls: 'sc-primary' },
+        { label: '清空', value: 'clear', cls: 'sc-danger' },
       ],
     });
     if (res.value === null) return;
@@ -777,11 +944,11 @@ function boot(): void {
 
   function toggleSpeech(): void {
     if (!state.config?.speechEnabled) {
-      showToast('语音输入已在设置中关闭');
+      showToast('语音输入已关闭');
       return;
     }
     if (!isSpeechSupported()) {
-      showToast('当前浏览器不支持 Web Speech API');
+      showToast('当前浏览器不支持语音识别');
       return;
     }
     if (speech.active) {
@@ -818,7 +985,7 @@ function boot(): void {
         showToast(`保存失败：${err instanceof Error ? err.message : String(err)}`);
       }
       renderTools();
-      showToast(checked ? '已开启：划词后自动弹出面板' : '已关闭：划词后不再弹出，点击右侧悬浮球可打开面板');
+      showToast(checked ? '划词弹窗已开启' : '划词弹窗已关闭');
     })();
   });
 
@@ -830,7 +997,8 @@ function boot(): void {
     const act = target.dataset.act;
     switch (act) {
       case 'ball':
-        // The orb is the on/off switch for the panel: open when closed, collapse when open.
+        if (Date.now() - dragEndedAt < 350) break;
+        // Click toggles the panel; press-and-drag moves the orb.
         if (state.open) void requestClose();
         else void openPanel();
         break;
@@ -848,7 +1016,7 @@ function boot(): void {
         if (!conv) break;
         void (async () => {
           const ok = window.confirm(
-            `确定删除会话「${conv.title}」吗？\n将同时删除它的 ${conv.messageCount ?? 0} 条消息、${conv.memoryCount ?? 0} 条长期记忆、用户画像和附件，且无法恢复。`,
+            `删除会话「${conv.title}」？\n将同时删除 ${conv.messageCount ?? 0} 条消息、${conv.memoryCount ?? 0} 条记忆和画像，无法恢复。`,
           );
           if (ok) await deleteCurrentConversation();
         })();
@@ -1008,7 +1176,8 @@ function boot(): void {
     return undefined;
   });
 
-  // Initial config prefetch (cheap; lets the ball hint at the unconfigured state).
+  // Initial placement + config prefetch (lets the orb reflect the unconfigured state).
+  void initBall();
   void refreshConfig().then(() => renderTools());
 }
 

@@ -49,7 +49,7 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
     <div class="page-head">
       <div>
         <h1>记忆管理</h1>
-        <p class="hint">每个会话的记忆与画像相互独立；删除会话会一并删除它的记忆。</p>
+        <p class="hint">每个会话的记忆与画像相互独立。</p>
       </div>
       <div class="row">
         <select id="mem-conv"></select>
@@ -63,14 +63,14 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
         <div id="mem-profile"></div>
         <div class="row" style="margin-top:10px">
           <button class="btn small" id="mem-profile-edit" type="button">编辑画像</button>
-          <button class="btn ghost small" id="mem-profile-reset" type="button">重置该会话画像</button>
+          <button class="btn ghost small" id="mem-profile-reset" type="button">重置画像</button>
         </div>
       </section>
       <section class="card">
         <h2>会话信息</h2>
         <div id="mem-conv-info"></div>
         <div class="row" style="margin-top:10px">
-          <button class="btn danger small" id="mem-delete-conv" type="button">删除该会话（含记忆）</button>
+          <button class="btn danger small" id="mem-delete-conv" type="button">删除会话</button>
         </div>
       </section>
     </div>
@@ -78,11 +78,11 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
     <section class="card">
       <h2>长期记忆 <span class="badge" id="mem-count">0 条</span></h2>
       <div class="row" style="margin-bottom:6px">
-        <button class="btn" id="mem-run-jobs" type="button">整理待处理记忆 <span id="mem-pending"></span></button>
-        <button class="btn danger" id="mem-clear" type="button">清空该会话全部记忆</button>
+        <button class="btn" id="mem-run-jobs" type="button">整理 <span id="mem-pending"></span></button>
+        <button class="btn danger" id="mem-clear" type="button">清空记忆</button>
       </div>
       <div class="row" style="margin-bottom:8px">
-        <input id="mem-search" type="search" placeholder="搜索记忆文本或标签…" style="flex:1 1 220px" />
+        <input id="mem-search" type="search" placeholder="搜索记忆或标签" style="flex:1 1 220px" />
         <select id="mem-tag" style="flex:0 1 180px"><option value="">全部标签</option></select>
       </div>
       <p class="hint" id="mem-notice"></p>
@@ -96,7 +96,7 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
         <button class="btn" id="bak-export-conv" type="button">导出当前会话</button>
         <button class="btn" id="bak-export-all" type="button">导出全部会话</button>
         <label class="btn file-btn">导入 JSON<input type="file" id="bak-import" accept="application/json,.json" hidden /></label>
-        <label class="check" style="margin:0 0 0 6px"><input type="checkbox" id="bak-target-current" /> 导入到当前会话（默认新建会话）</label>
+        <label class="check" style="margin:0 0 0 6px"><input type="checkbox" id="bak-target-current" /> 导入到当前会话</label>
       </div>
       <p class="hint" id="bak-result"></p>
     </section>
@@ -164,7 +164,7 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
     if (state.editingProfile) {
       const lines = fields.map(([k, v]) => `${k}: ${v}`).join('\n');
       host.innerHTML = `
-        <p class="hint">每行一个字段，格式为 <code>字段名: 值</code>；删除整行即移除该字段。</p>
+        <p class="hint">每行一个字段：<code>字段名: 值</code></p>
         <textarea id="mem-profile-editor" rows="7" style="width:100%">${esc(lines)}</textarea>
         <div class="row" style="margin-top:8px">
           <button class="btn primary small" id="mem-profile-save" type="button">保存画像</button>
@@ -178,15 +178,14 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
             ? `<p class="hint" style="margin-top:8px">${esc(state.profile.summary)}</p>`
             : ''
         }`
-      : '<div class="empty">该会话还没有提炼出用户画像</div>';
+      : '<div class="empty">暂无画像</div>';
   }
 
   function renderConvInfo(): void {
     const conv = state.conversations.find((c) => c.id === state.currentId);
     const host = $('mem-conv-info');
     if (!conv) {
-      host.innerHTML =
-        '<div class="empty">还没有任何会话。在网页里划词打开 SightChat 发送第一条消息后，这里就会出现它的记忆。</div>';
+      host.innerHTML = '<div class="empty">暂无会话</div>';
       return;
     }
     host.innerHTML = `
@@ -231,12 +230,10 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
 
     count.textContent = `${all.length} 条`;
     pending.textContent = state.pendingJobs > 0 ? `(${state.pendingJobs})` : '';
-    notice.textContent =
-      state.pendingJobs > 0 ? `有 ${state.pendingJobs} 条记忆任务待整理，点击"整理待处理记忆"立即处理。` : '';
+    notice.textContent = state.pendingJobs > 0 ? `待整理 ${state.pendingJobs} 条` : '';
 
     if (all.length === 0) {
-      list.innerHTML =
-        '<li class="empty">该会话还没有长期记忆。完成 2 轮对话后会自动抽取（可在设置里调整）。</li>';
+      list.innerHTML = '<li class="empty">暂无记忆</li>';
       pager.innerHTML = '';
       return;
     }
@@ -248,7 +245,7 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
       return m.text.toLowerCase().includes(q) || (m.tags ?? []).some((t) => t.toLowerCase().includes(q));
     });
     if (filtered.length === 0) {
-      list.innerHTML = '<li class="empty">没有匹配的记忆。</li>';
+      list.innerHTML = '<li class="empty">无匹配结果</li>';
       pager.innerHTML = '';
       return;
     }
@@ -384,7 +381,7 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
     const item = btn.closest('.mem-item') as HTMLElement | null;
     const id = item?.dataset.id;
     if (!id) return;
-    if (!window.confirm('确定删除这条记忆吗？')) return;
+    if (!window.confirm('删除这条记忆？')) return;
     await deleteMemory(id);
     toast('已删除', 'ok');
     await loadCurrent();
@@ -392,7 +389,7 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
 
   $('mem-profile-reset').addEventListener('click', async () => {
     if (!state.currentId) return;
-    if (!window.confirm('确定重置该会话的用户画像吗？')) return;
+    if (!window.confirm('重置该会话画像？')) return;
     const reset = emptyProfile(state.currentId);
     await putProfile(reset);
     toast('画像已重置', 'ok');
@@ -403,7 +400,7 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
     if (!state.currentId) return;
     const conv = state.conversations.find((c) => c.id === state.currentId);
     if (!conv) return;
-    const msg = `确定删除会话「${conv.title}」吗？\n将同时删除它的 ${state.messageCount} 条消息、${state.memories.length} 条长期记忆、用户画像和附件，且无法恢复。`;
+    const msg = `删除会话「${conv.title}」？\n将同时删除 ${state.messageCount} 条消息和 ${state.memories.length} 条记忆，无法恢复。`;
     if (!window.confirm(msg)) return;
     await callRpc('sessions.delete', { id: state.currentId });
     toast('会话及其记忆已删除', 'ok');
@@ -428,10 +425,7 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
       toast('该会话没有记忆', 'info');
       return;
     }
-    if (
-      !window.confirm(`确定清空该会话的全部 ${n} 条记忆吗？\n仅清空该会话，不影响其他会话；此操作无法恢复。`)
-    )
-      return;
+    if (!window.confirm(`清空该会话的 ${n} 条记忆？不影响其他会话。`)) return;
     await clearMemories(state.currentId);
     toast('已清空该会话记忆', 'ok');
     await loadCurrent();
@@ -445,7 +439,7 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
       `sightchat-memories-${(conv?.title || 'session').replace(/[^\w\u4e00-\u9fa5-]+/g, '_').slice(0, 30)}.json`,
       JSON.stringify(backup, null, 2),
     );
-    toast('已导出当前会话备份', 'ok');
+    toast('已导出', 'ok');
   });
 
   $('bak-export-all').addEventListener('click', async () => {
@@ -454,7 +448,7 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
       `sightchat-memories-all-${new Date().toISOString().slice(0, 10)}.json`,
       JSON.stringify(backup, null, 2),
     );
-    toast(`已导出 ${backup.conversations.length} 个会话的备份`, 'ok');
+    toast(`已导出 ${backup.conversations.length} 个会话`, 'ok');
   });
 
   $('bak-import').addEventListener('change', async (e) => {
@@ -478,7 +472,7 @@ export async function renderMemory(view: HTMLElement): Promise<void> {
           /* re-embedding is best-effort; text is still imported */
         }
       }
-      out.textContent = `导入完成：${summary.conversationIds.length} 个会话，新增 ${summary.memories} 条记忆，跳过重复 ${summary.skipped} 条。`;
+      out.textContent = `导入完成：${summary.conversationIds.length} 个会话，+${summary.memories} 条，跳过 ${summary.skipped} 条。`;
       toast('导入完成', 'ok');
       await reload();
     } catch (err) {

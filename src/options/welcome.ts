@@ -23,12 +23,12 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
   view.innerHTML = `
     <div class="hero">
       <h1>欢迎使用 SightChat</h1>
-      <p class="hint">3 步完成配置。所有数据只存在你的浏览器里，不经过任何服务器。</p>
+      <p class="hint">3 步完成配置，数据仅保存在本机。</p>
     </div>
 
     <div class="step">
       <h2><span class="num">1</span> 连接你的大模型</h2>
-      <p class="hint">选一个服务商模板，粘贴你的 API Key，点一下"测试连接"。</p>
+      <p class="hint">选择服务商模板，填入 API Key。</p>
       <div class="chips" id="w-providers">${chips}</div>
       <label><span class="lbl">接口地址（Base URL）</span><input id="w-base" type="text" value="${esc(config.llm.baseUrl || 'https://api.openai.com/v1')}" /></label>
       <label><span class="lbl">API Key</span><input id="w-key" type="password" placeholder="sk-..." value="${esc(config.llm.apiKey)}" autocomplete="off" /></label>
@@ -47,7 +47,7 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
       </div>
       <div id="w-emb-local">
         <label><span class="lbl">本地模型</span><select id="w-emb-local-model">${localOptions}</select></label>
-        <p class="hint">首次使用会自动下载模型文件（约 23MB 起），只需一次。国内网络可稍后在设置里填写镜像地址。</p>
+        <p class="hint">首次使用下载模型（约 23MB），仅需一次。</p>
       </div>
       <div id="w-emb-api" style="display:none">
         <label><span class="lbl">接口地址</span><input id="w-emb-base" type="text" placeholder="https://api.openai.com/v1" value="${esc(config.embedding.baseUrl)}" /></label>
@@ -61,18 +61,17 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
     </div>
 
     <div class="step">
-      <h2><span class="num">3</span> 隐私说明</h2>
+      <h2><span class="num">3</span> 隐私</h2>
       <ul class="plain">
-        <li>你的 API Key、对话、记忆向量都只保存在这台电脑的浏览器里；SightChat 没有后端，不上传任何数据。</li>
-        <li>外部请求只有三类：你配置的模型 API、本地 embedding 模型下载、浏览器内置语音识别（Chrome 的 Web Speech API 会把音频发给浏览器厂商服务器）。</li>
-        <li>清除浏览器扩展数据会删除全部本地记忆。每个会话的记忆互相独立，删除会话会连带删除它的记忆。</li>
+        <li>API Key、对话与记忆仅保存在本机，无后端、不上传。</li>
+        <li>外部请求仅限：你配置的模型 API、本地模型下载、浏览器语音识别。</li>
       </ul>
-      <label class="check" style="margin-top:10px"><input type="checkbox" id="w-privacy" /> 我已阅读并理解以上说明</label>
+      <label class="check" style="margin-top:10px"><input type="checkbox" id="w-privacy" /> 我已了解</label>
     </div>
 
     <div class="row" style="justify-content:flex-end">
       <button class="btn ghost" id="w-skip" type="button">稍后配置</button>
-      <button class="btn primary" id="w-finish" type="button">完成并开始使用</button>
+      <button class="btn primary" id="w-finish" type="button">完成</button>
     </div>
   `;
 
@@ -171,17 +170,17 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
 
   document.getElementById('w-finish')?.addEventListener('click', async () => {
     if (!$('w-privacy').checked) {
-      toast('请先勾选"我已阅读并理解以上说明"', 'error');
+      toast('请先勾选"我已了解"', 'error');
       return;
     }
     const next = readForm();
     if (!next.llm.baseUrl || !next.llm.model) {
-      toast('请先填写接口地址与模型名称', 'error');
+      toast('请填写接口地址与模型名称', 'error');
       return;
     }
     await requestOrigins(next);
     await saveConfig(next);
-    toast('配置完成，开始使用吧', 'ok');
+    toast('已保存', 'ok');
     location.hash = '#/settings';
   });
 
