@@ -62,8 +62,7 @@ interface Ui {
   speechBtn: HTMLButtonElement;
   fileInput: HTMLInputElement;
   autoPopup: HTMLInputElement;
-  resizeHandle: HTMLElement;
-  resizeHandleLeft: HTMLElement;
+  resizeZones: HTMLElement[];
   toast: HTMLElement;
 }
 
@@ -144,8 +143,14 @@ const PANEL_HTML = `
         </div>
       </div>
 
-      <div class="sc-resize sc-resize-right" role="separator" aria-label="调整面板大小"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M14 6 6 14"/><path d="M14 10l-4 4"/><path d="M14 13.5 13.5 14"/></svg></div>
-      <div class="sc-resize sc-resize-left" role="separator" aria-label="调整面板大小"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M14 6 6 14"/><path d="M14 10l-4 4"/><path d="M14 13.5 13.5 14"/></svg></div>
+      <div class="sc-rz sc-rz-n" data-rz="n"></div>
+      <div class="sc-rz sc-rz-s" data-rz="s"></div>
+      <div class="sc-rz sc-rz-w" data-rz="w"></div>
+      <div class="sc-rz sc-rz-e" data-rz="e"></div>
+      <div class="sc-rz sc-rz-nw" data-rz="nw"></div>
+      <div class="sc-rz sc-rz-ne" data-rz="ne"></div>
+      <div class="sc-rz sc-rz-sw" data-rz="sw"></div>
+      <div class="sc-rz sc-rz-se" data-rz="se"></div>
     </section>
 
     <div class="sc-toast" hidden></div>
@@ -194,8 +199,7 @@ function boot(): void {
     speechBtn: q<HTMLButtonElement>('[data-act="speech"]'),
     fileInput: q<HTMLInputElement>('.sc-file'),
     autoPopup: q<HTMLInputElement>('.sc-auto-popup'),
-    resizeHandle: q<HTMLElement>('.sc-resize-right'),
-    resizeHandleLeft: q<HTMLElement>('.sc-resize-left'),
+    resizeZones: Array.from(shadow.querySelectorAll<HTMLElement>('.sc-rz')),
     toast: q<HTMLElement>('.sc-toast'),
   };
 
@@ -290,16 +294,23 @@ function boot(): void {
 
   /* ------------------------- panel: size / position ------------------------- */
 
+  type ResizeDir = 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se';
+
   let panelW = 400;
   let panelH = 0; // 0 = fill the viewport between the 12px margins
+  let panelX: number | null = null; // explicit left after an edge resize; null = auto beside the orb
+  let panelY = 12;
   let panelLoaded = false;
   let panelResizeStart: {
     id: number;
+    dir: ResizeDir;
+    handle: HTMLElement;
     px: number;
     py: number;
+    left: number;
+    top: number;
     w: number;
     h: number;
-    fromLeft: boolean;
   } | null = null;
 
   function clampPanelSize(w: number, h: number): { w: number; h: number } {
@@ -316,10 +327,11 @@ function boot(): void {
     panelLoaded = true;
     try {
       const got = await chrome.storage.local.get(PANEL_KEY);
-      const saved = got[PANEL_KEY] as { w?: unknown; h?: unknown } | undefined;
+      const saved = got[PANEL_KEY] as { w?: unknown; h?: unknown; y?: unknown } | undefined;
       if (saved && typeof saved.w === 'number' && typeof saved.h === 'number') {
         panelW = saved.w;
         panelH = saved.h;
+        if (typeof saved.y === 'number') panelY = saved.y;
       }
     } catch {
       /* use default size */
@@ -328,42 +340,78 @@ function boot(): void {
 
   function savePanelSize(): void {
     try {
-      void chrome.storage.local.set({ [PANEL_KEY]: { w: panelW, h: panelH } });
+      void chrome.storage.local.set({ [PANEL_KEY]: { w: panelW, h: panelH, y: panelY } });
     } catch {
       /* extension context may be invalidated */
     }
+  }
+
+  function applyPanelRect(left: number, top: number, w: number, h: number): void {
+    ui.panel.style.width = `${w}px`;
+    ui.panel.style.height = `${h}px`;
+    ui.panel.style.left = `${left}px`;
+    ui.panel.style.top = `${top}px`;
+    ui.panel.style.right = 'auto';
   }
 
   /** Keep the panel beside the orb instead of covering it. */
   function positionPanel(): void {
     if (!state.open) return;
     const vw = window.innerWidth;
-    const fullH = Math.max(MIN_PANEL_H, window.innerHeight - 24);
+    const vh = window.innerHeight;
+    const fullH = Math.max(MIN_PANEL_H, vh - 24);
     const { w, h } = clampPanelSize(panelW, panelH > 0 ? panelH : fullH);
     panelW = w;
     panelH = h;
     const onRightHalf = ball.x + BALL_SIZE / 2 >= vw / 2;
-    // The panel sits on the opposite side of the orb, so show the outer grip.
-    ui.panel.classList.toggle('sc-grip-left', onRightHalf);
-    const left = onRightHalf ? ball.x - w - PANEL_GAP : ball.x + BALL_SIZE + PANEL_GAP;
-    ui.panel.style.width = `${w}px`;
-    ui.panel.style.height = `${h}px`;
-    ui.panel.style.left = `${clampNum(left, 12, Math.max(12, vw - w - 12))}px`;
-    ui.panel.style.right = 'auto';
+    const autoLeft = onRightHalf ? ball.x - w - PANEL_GAP : ball.x + BALL_SIZE + PANEL_GAP;
+    applyPanelRect(
+      clampNum(panelX ?? autoLeft, 12, Math.max(12, vw - w - 12)),
+      clampNum(panelY, 12, Math.max(12, vh - h - 12)),
+      w,
+      h,
+    );
   }
 
   function panelResizeMove(e: PointerEvent): void {
     if (!panelResizeStart || e.pointerId !== panelResizeStart.id) return;
     e.preventDefault();
-    const dx = e.clientX - panelResizeStart.px;
-    const dy = e.clientY - panelResizeStart.py;
-    const next = clampPanelSize(
-      panelResizeStart.w + (panelResizeStart.fromLeft ? -dx : dx),
-      panelResizeStart.h + dy,
-    );
-    panelW = next.w;
-    panelH = next.h;
-    positionPanel();
+    const start = panelResizeStart;
+    const dx = e.clientX - start.px;
+    const dy = e.clientY - start.py;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const maxW = Math.max(MIN_PANEL_W, vw - 24);
+    const maxH = Math.max(MIN_PANEL_H, vh - 24);
+    const minW = Math.min(MIN_PANEL_W, maxW);
+    const minH = Math.min(MIN_PANEL_H, maxH);
+    let left = start.left;
+    let top = start.top;
+    let w = start.w;
+    let h = start.h;
+    if (start.dir.includes('e')) {
+      // The left edge stays put; the panel cannot run past the right viewport margin.
+      w = clampNum(start.w + dx, minW, Math.min(maxW, vw - 12 - start.left));
+    } else if (start.dir.includes('w')) {
+      // The right edge stays put; the left edge follows the cursor.
+      const right = start.left + start.w;
+      w = clampNum(start.w - dx, minW, Math.min(maxW, right - 12));
+      left = right - w;
+    }
+    if (start.dir.includes('s')) {
+      // The top edge stays put.
+      h = clampNum(start.h + dy, minH, Math.min(maxH, vh - 12 - start.top));
+    } else if (start.dir.includes('n')) {
+      // The bottom edge stays put; the top edge follows the cursor.
+      const bottom = start.top + start.h;
+      h = clampNum(start.h - dy, minH, Math.min(maxH, bottom - 12));
+      top = bottom - h;
+    }
+    panelW = Math.round(w);
+    panelH = Math.round(h);
+    panelX = Math.round(left);
+    panelY = Math.round(top);
+    applyPanelRect(panelX, panelY, panelW, panelH);
   }
 
   function endPanelResize(e: PointerEvent): void {
@@ -374,31 +422,33 @@ function boot(): void {
     document.removeEventListener('pointerup', endPanelResize, true);
     document.removeEventListener('pointercancel', endPanelResize, true);
     ui.panel.classList.remove('sc-resizing');
-    const handle = start.fromLeft ? ui.resizeHandleLeft : ui.resizeHandle;
     try {
-      handle.releasePointerCapture(e.pointerId);
+      start.handle.releasePointerCapture(e.pointerId);
     } catch {
       /* ignore */
     }
     savePanelSize();
   }
 
-  function startPanelResize(e: PointerEvent, handle: HTMLElement, fromLeft: boolean): void {
+  function startPanelResize(e: PointerEvent, dir: ResizeDir, handle: HTMLElement): void {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     const rect = ui.panel.getBoundingClientRect();
     panelResizeStart = {
       id: e.pointerId,
+      dir,
+      handle,
       px: e.clientX,
       py: e.clientY,
+      left: rect.left,
+      top: rect.top,
       w: rect.width,
       h: rect.height,
-      fromLeft,
     };
     ui.panel.classList.add('sc-resizing');
     // Document-level listeners keep the drag alive even if pointer capture is
-    // unavailable or the cursor leaves the small grip.
+    // unavailable or the cursor leaves the thin edge zone.
     document.addEventListener('pointermove', panelResizeMove, true);
     document.addEventListener('pointerup', endPanelResize, true);
     document.addEventListener('pointercancel', endPanelResize, true);
@@ -409,8 +459,10 @@ function boot(): void {
     }
   }
 
-  ui.resizeHandle.addEventListener('pointerdown', (e) => startPanelResize(e, ui.resizeHandle, false));
-  ui.resizeHandleLeft.addEventListener('pointerdown', (e) => startPanelResize(e, ui.resizeHandleLeft, true));
+  for (const zone of ui.resizeZones) {
+    const dir = zone.dataset.rz as ResizeDir;
+    zone.addEventListener('pointerdown', (e) => startPanelResize(e, dir, zone));
+  }
 
   function saveBall(): void {
     try {
@@ -490,6 +542,7 @@ function boot(): void {
     updateDock();
     updatePeek();
     saveBall();
+    panelX = null; // re-anchor the panel beside the orb's new position
     positionPanel();
     dragEndedAt = Date.now();
   }
@@ -818,6 +871,7 @@ function boot(): void {
     await ensurePanelSize();
     state.open = true;
     ui.panel.hidden = false;
+    panelX = null; // freshly opened panels sit beside the orb again
     positionPanel();
     updatePeek();
     renderChips();

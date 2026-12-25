@@ -87,7 +87,7 @@ export const PANEL_CSS = `
 
 /* messages */
 .sc-msgs {
-  flex: 1; min-height: 0; overflow-y: auto; padding: 20px 18px 24px; background: #fff;
+  flex: 1; min-height: 0; overflow-y: auto; padding: 20px 18px 24px; margin-right: 6px; background: #fff;
   display: flex; flex-direction: column; gap: 18px; scrollbar-width: thin; scrollbar-color: #e5e5e5 transparent;
 }
 .sc-msgs::-webkit-scrollbar { width: 5px; }
@@ -183,20 +183,20 @@ export const PANEL_CSS = `
 .sc-switch input:checked + .sc-switch-track::after { transform: translateX(10px); }
 .sc-switch input:focus-visible + .sc-switch-track { outline: 2px solid #a3a3a3; outline-offset: 1px; }
 
-/* resize grips — the outer bottom corner, opposite the orb, is shown */
-.sc-resize {
-  position: absolute; bottom: 3px; width: 24px; height: 24px; z-index: 5;
-  display: flex; align-items: center; justify-content: center; padding: 4px;
-  color: #a3a3a3; cursor: nwse-resize; touch-action: none; border-radius: 8px;
-  transition: color .15s ease, background .15s ease;
-}
-.sc-resize-right { right: 3px; }
-.sc-resize-left { left: 3px; cursor: nesw-resize; }
-.sc-resize-left svg { transform: scaleX(-1); }
-.sc-panel.sc-grip-left .sc-resize-right,
-.sc-panel:not(.sc-grip-left) .sc-resize-left { display: none; }
-.sc-resize svg { display: block; pointer-events: none; }
-.sc-resize:hover, .sc-panel.sc-resizing .sc-resize { color: #404040; background: #f2f2f2; }
+/* resize hot zones — every edge and corner of the panel is draggable */
+.sc-rz { position: absolute; z-index: 6; touch-action: none; background: transparent; transition: background .12s ease; }
+.sc-rz-n, .sc-rz-s { left: 16px; right: 16px; height: 6px; cursor: ns-resize; }
+.sc-rz-n { top: 0; }
+.sc-rz-s { bottom: 0; }
+.sc-rz-w, .sc-rz-e { top: 16px; bottom: 16px; width: 6px; cursor: ew-resize; }
+.sc-rz-w { left: 0; }
+.sc-rz-e { right: 0; }
+.sc-rz-nw, .sc-rz-ne, .sc-rz-sw, .sc-rz-se { width: 16px; height: 16px; }
+.sc-rz-nw { top: 0; left: 0; cursor: nwse-resize; }
+.sc-rz-ne { top: 0; right: 0; cursor: nesw-resize; }
+.sc-rz-sw { bottom: 0; left: 0; cursor: nesw-resize; }
+.sc-rz-se { bottom: 0; right: 0; cursor: nwse-resize; }
+.sc-rz:hover { background: rgba(13, 13, 13, .07); }
 
 /* toast */
 .sc-toast { pointer-events: none; position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); background: rgba(13, 13, 13, .92); color: #fff; font-size: 12px; border-radius: 999px; padding: 8px 16px; z-index: 20; max-width: 80vw; box-shadow: 0 6px 20px rgba(0, 0, 0, .22); }
