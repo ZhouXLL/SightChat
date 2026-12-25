@@ -142,6 +142,7 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
       <label class="check"><input type="checkbox" id="ui-auto" ${config.ui.autoExtract ? 'checked' : ''} /> 后台自动抽取长期记忆（关闭后改为手动整理）</label>
       <label style="max-width:220px"><span class="lbl">抽取频率（每 N 轮）</span><input id="ui-every" type="number" min="1" max="20" value="${config.ui.extractEveryN}" /></label>
       <label class="check"><input type="checkbox" id="ui-summary" ${config.ui.summaryEnabled ? 'checked' : ''} /> 超出窗口后自动生成增量会话摘要</label>
+      <label class="check"><input type="checkbox" id="ui-autopopup" ${config.ui.autoPopup ? 'checked' : ''} /> 划词后自动弹出对话面板（关闭后仅通过右侧悬浮球打开）</label>
       <label><span class="lbl">关闭面板时</span>
         <select id="ui-close">
           <option value="ask" ${closeBehavior === 'ask' ? 'selected' : ''}>每次询问</option>
@@ -243,6 +244,7 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
         autoExtract: input('ui-auto').checked,
         extractEveryN: Math.max(1, Math.min(20, Math.floor(num('ui-every', 2)))),
         summaryEnabled: input('ui-summary').checked,
+        autoPopup: input('ui-autopopup').checked,
         closeBehavior: (document.getElementById('ui-close') as HTMLSelectElement)
           .value as AppConfig['ui']['closeBehavior'],
         speechEnabled: input('ui-speech').checked,

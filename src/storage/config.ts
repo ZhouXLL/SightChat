@@ -63,6 +63,7 @@ export function toPublicConfig(config: AppConfig): PublicConfig {
     autoExtract: config.ui.autoExtract,
     extractEveryN: config.ui.extractEveryN,
     closeBehavior: config.ui.closeBehavior,
+    autoPopup: config.ui.autoPopup,
     systemPrompt: config.systemPrompt,
     hasLlm: hasLlm(config),
   };

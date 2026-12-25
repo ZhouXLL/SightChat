@@ -557,13 +557,33 @@ chrome.runtime.onInstalled.addListener((details) => {
   }
 });
 
+/**
+ * Deliver the "ask selection" request to a tab. Tabs that were already open
+ * when the extension was installed / reloaded have no content script yet (and
+ * a reloaded content script's port is dead), so fall back to injecting it on
+ * demand. activeTab (granted by the context-menu click) covers the injection.
+ */
+async function deliverContextMenuAsk(tabId: number, text: string): Promise<void> {
+  const message = { t: 'contextMenuAsk', text };
+  try {
+    const res = (await chrome.tabs.sendMessage(tabId, message)) as { ok?: boolean } | undefined;
+    if (res?.ok) return;
+  } catch {
+    /* no live receiver in this tab */
+  }
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
+    await chrome.tabs.sendMessage(tabId, message);
+  } catch (err) {
+    console.warn('[sightchat] cannot inject content script into this tab', err);
+  }
+}
+
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== 'sightchat-ask-selection') return;
   const text = (info.selectionText ?? '').slice(0, MAX_SELECTION_CHARS);
   if (tab?.id != null && text) {
-    void chrome.tabs.sendMessage(tab.id, { t: 'contextMenuAsk', text }).catch(() => {
-      /* no content script on this page */
-    });
+    void deliverContextMenuAsk(tab.id, text);
   }
 });
 

@@ -11,19 +11,23 @@ export const PANEL_CSS = `
   font-size: 14px; line-height: 1.55; color: #1f2330; text-align: left; direction: ltr;
 }
 .sc-root button { font: inherit; cursor: pointer; }
+.sc-root [hidden] { display: none !important; }
 .sc-hidden { display: none !important; }
 
-/* floating orb */
+/* floating orb — fully visible on the right edge; slides left of the panel when open */
 .sc-ball {
-  pointer-events: auto; position: fixed; right: 0; top: 50%; width: 44px; height: 44px; margin-top: -22px;
-  border: none; border-radius: 22px 0 0 22px; padding: 0;
+  pointer-events: auto; position: fixed; right: 12px; top: 50%; width: 48px; height: 48px; margin-top: -24px;
+  border: none; border-radius: 50%; padding: 0;
   background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff;
   display: flex; align-items: center; justify-content: center;
-  box-shadow: -2px 2px 12px rgba(30, 27, 75, .22);
-  transform: translateX(17px); transition: transform .18s ease, box-shadow .18s ease;
+  box-shadow: 0 4px 16px rgba(79, 70, 229, .38), 0 0 0 3px rgba(255, 255, 255, .85);
+  transition: transform .16s ease, box-shadow .16s ease, right .2s ease, background .2s ease;
 }
-.sc-ball:hover { transform: translateX(0); box-shadow: -4px 4px 16px rgba(30, 27, 75, .3); }
-.sc-ball-dot { position: absolute; left: 5px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: #fbbf24; display: none; }
+.sc-ball:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(79, 70, 229, .5), 0 0 0 3px rgba(255, 255, 255, .95); }
+.sc-ball:active { transform: scale(.95); }
+.sc-ball.sc-open { right: calc(min(400px, 100vw - 24px) + 26px); }
+.sc-ball.sc-off { background: linear-gradient(135deg, #9ca3af, #6b7280); box-shadow: 0 4px 14px rgba(55, 65, 81, .32), 0 0 0 3px rgba(255, 255, 255, .85); }
+.sc-ball-dot { position: absolute; left: 4px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: #fbbf24; border: 2px solid #fff; display: none; }
 .sc-ball.sc-has-sel .sc-ball-dot { display: block; }
 
 /* panel */
@@ -100,8 +104,17 @@ export const PANEL_CSS = `
 .sc-primary { background: #6366f1 !important; border-color: #6366f1 !important; color: #fff !important; }
 .sc-primary:hover { background: #4f46e5 !important; }
 .sc-grow { flex: 1; }
-.sc-foot { margin-top: 4px; }
-.sc-hint { font-size: 11px; color: #9ca3af; }
+.sc-foot { margin-top: 4px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sc-hint { font-size: 11px; color: #9ca3af; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* footer switch: 划词自动弹出 */
+.sc-switch { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: #4b5563; cursor: pointer; user-select: none; white-space: nowrap; flex: none; }
+.sc-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+.sc-switch-track { position: relative; width: 26px; height: 15px; border-radius: 8px; background: #d1d5db; transition: background .16s ease; display: inline-block; }
+.sc-switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .16s ease; }
+.sc-switch input:checked + .sc-switch-track { background: #6366f1; }
+.sc-switch input:checked + .sc-switch-track::after { transform: translateX(11px); }
+.sc-switch input:focus-visible + .sc-switch-track { outline: 2px solid #a5b4fc; outline-offset: 1px; }
 
 /* modal */
 .sc-modal { pointer-events: auto; position: fixed; inset: 0; background: rgba(15, 23, 42, .45); display: flex; align-items: center; justify-content: center; z-index: 10; }

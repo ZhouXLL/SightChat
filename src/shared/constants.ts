@@ -71,5 +71,6 @@ export const DEFAULT_CONFIG: AppConfig = {
     includePageUrl: true,
     onboarded: false,
     summaryEnabled: true,
+    autoPopup: true,
   },
 };

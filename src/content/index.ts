@@ -47,6 +47,7 @@ interface Ui {
   sendBtn: HTMLButtonElement;
   speechBtn: HTMLButtonElement;
   fileInput: HTMLInputElement;
+  autoPopup: HTMLInputElement;
   modal: HTMLElement;
   toast: HTMLElement;
 }
@@ -107,7 +108,14 @@ const PANEL_HTML = `
           <span class="sc-grow"></span>
           <button type="button" data-act="send" class="sc-primary">发送</button>
         </div>
-        <div class="sc-foot"><span class="sc-hint">Enter 发送 · Shift+Enter 换行 · 划选网页文本可带入上下文</span></div>
+        <div class="sc-foot">
+          <span class="sc-hint">Enter 发送 · Shift+Enter 换行</span>
+          <label class="sc-switch" title="开启后，在网页上用鼠标划选文本会自动弹出本面板；关闭后仅通过右侧悬浮球打开">
+            <input type="checkbox" class="sc-auto-popup" checked />
+            <span class="sc-switch-track"></span>
+            <span>划词自动弹出</span>
+          </label>
+        </div>
       </div>
     </section>
 
@@ -132,6 +140,9 @@ async function rpc<K extends RpcMethod>(method: K, args: RpcRequestMap[K]): Prom
 
 function boot(): void {
   // ---- host element + shadow root (style isolation) ----
+  // Re-injection (context-menu fallback after an extension reload) replaces any
+  // stale host left behind by a dead content-script instance.
+  document.getElementById(HOST_ID)?.remove();
   const host = document.createElement('div');
   host.id = HOST_ID;
   host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;';
@@ -139,6 +150,7 @@ function boot(): void {
   shadow.innerHTML = `<style>${PANEL_CSS}</style>${PANEL_HTML}`;
   document.documentElement.appendChild(host);
 
+  // Float over fullscreen elements is a browser limitation; not handled.
   const q = <T extends HTMLElement>(sel: string): T => shadow.querySelector(sel) as T;
   const ui: Ui = {
     shadow,
@@ -153,6 +165,7 @@ function boot(): void {
     sendBtn: q<HTMLButtonElement>('[data-act="send"]'),
     speechBtn: q<HTMLButtonElement>('[data-act="speech"]'),
     fileInput: q<HTMLInputElement>('.sc-file'),
+    autoPopup: q<HTMLInputElement>('.sc-auto-popup'),
     modal: q<HTMLElement>('.sc-modal'),
     toast: q<HTMLElement>('.sc-toast'),
   };
@@ -365,7 +378,7 @@ function boot(): void {
     }
     if (state.messages.length === 0 && !state.streaming && cfg?.configured) {
       parts.push(
-        '<div class="sc-empty">选中网页文字即可代入上下文，直接提问也可以。<br />每个会话的记忆互相独立。</div>',
+        '<div class="sc-empty">在网页上用鼠标选中文字，本面板会自动弹出并带入选区。<br />也可以直接提问；每个会话的记忆互相独立。</div>',
       );
     }
     for (const m of state.messages) parts.push(messageHtml(m));
@@ -419,6 +432,15 @@ function boot(): void {
     ui.speechBtn.classList.toggle('sc-active', speech.active);
     ui.speechBtn.textContent = speech.active ? '停止' : '语音';
     ui.ball.classList.toggle('sc-has-sel', Boolean(state.selection) && !state.open && !state.images.length);
+    ui.ball.classList.toggle('sc-open', state.open);
+    const auto = state.config?.autoPopup ?? true;
+    ui.ball.classList.toggle('sc-off', !auto);
+    ui.ball.title = state.open
+      ? '收起 SightChat 面板'
+      : auto
+        ? '打开 SightChat（划词后会自动弹出）'
+        : '打开 SightChat（划词自动弹出已关闭）';
+    ui.autoPopup.checked = auto;
   }
 
   function renderAll(): void {
@@ -785,6 +807,21 @@ function boot(): void {
     renderTools();
   }
 
+  shadow.addEventListener('change', (e) => {
+    const target = e.target as HTMLElement | null;
+    if (!target || !target.classList.contains('sc-auto-popup')) return;
+    const checked = (target as HTMLInputElement).checked;
+    void (async () => {
+      try {
+        state.config = await rpc('ui.set', { patch: { autoPopup: checked } });
+      } catch (err) {
+        showToast(`保存失败：${err instanceof Error ? err.message : String(err)}`);
+      }
+      renderTools();
+      showToast(checked ? '已开启：划词后自动弹出面板' : '已关闭：划词后不再弹出，点击右侧悬浮球可打开面板');
+    })();
+  });
+
   /* ------------------------------ events ------------------------------ */
 
   shadow.addEventListener('click', (e) => {
@@ -793,7 +830,9 @@ function boot(): void {
     const act = target.dataset.act;
     switch (act) {
       case 'ball':
-        void openPanel();
+        // The orb is the on/off switch for the panel: open when closed, collapse when open.
+        if (state.open) void requestClose();
+        else void openPanel();
         break;
       case 'close':
         void requestClose();
@@ -921,6 +960,12 @@ function boot(): void {
     state.selection = text;
     if (state.open) renderChips();
     renderTools();
+
+    // Auto-open the panel on text selection (toggleable from the panel footer / settings).
+    const autoPopup = state.config?.autoPopup ?? true;
+    if (autoPopup && !state.open) {
+      void openPanel();
+    }
   }
 
   document.addEventListener(
@@ -964,14 +1009,10 @@ function boot(): void {
   });
 
   // Initial config prefetch (cheap; lets the ball hint at the unconfigured state).
-  void refreshConfig();
+  void refreshConfig().then(() => renderTools());
 }
 
-// Guard against double injection (e.g. extension reload in an SPA tab).
-const w = window as unknown as { __sightchatLoaded?: boolean };
-if (!w.__sightchatLoaded) {
-  w.__sightchatLoaded = true;
-  boot();
-}
-
-void HOST_ID;
+// Manifest content scripts are injected once per page load. If this script is
+// injected again (context-menu fallback), boot() replaces the stale host element,
+// so there is no global "already loaded" flag to get stuck on after an extension reload.
+boot();

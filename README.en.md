@@ -42,20 +42,31 @@ Load `dist/` as an unpacked extension.
 2. **Embedding**: keep the default local model (downloads ~23 MB once, no key needed) or switch to your own Embedding API.
 3. Accept the privacy note and click **Finish**.
 
-A floating orb appears on the right edge of web pages. Hover to slide it out, click to open the panel.
+A floating orb appears on the right edge of web pages: **select any text with the mouse and the chat panel pops up automatically with the selection attached**. Click the orb to open or collapse the panel at any time; the "auto popup on selection" switch in the panel footer (or in Settings) turns the auto popup off, after which only the orb opens the panel.
+
+> ⚠️ **Load the `dist/` folder** (the root `manifest.json` is build input; the repo root is not a loadable extension). Reload already-open tabs once after installing or rebuilding.
 
 ## Permissions
 
-| Permission                                              | Why                                                                                                     |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `storage`                                               | Store your configuration and preferences (`chrome.storage.local`).                                      |
-| `offscreen`                                             | The local embedding model (ONNX/WASM) needs a DOM context; it cannot run inside the service worker.     |
-| `unlimitedStorage`                                      | Memories, vectors and images live in IndexedDB.                                                         |
-| `contextMenus`                                          | Right-click "Ask SightChat about selection".                                                            |
-| `http://*/*`, `https://*/*` (optional host permissions) | Requested dynamically per API origin once you enter a base URL, so the background can forward requests. |
-| Content script on http/https pages                      | Renders the floating orb and the Shadow DOM panel.                                                      |
+| Permission                                              | Why                                                                                                                                                                        |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `storage`                                               | Store your configuration and preferences (`chrome.storage.local`).                                                                                                         |
+| `offscreen`                                             | The local embedding model (ONNX/WASM) needs a DOM context; it cannot run inside the service worker.                                                                        |
+| `unlimitedStorage`                                      | Memories, vectors and images live in IndexedDB.                                                                                                                            |
+| `contextMenus`                                          | Right-click "Ask SightChat about selection".                                                                                                                               |
+| `scripting` + `activeTab`                               | Context-menu clicks inject the content script on demand for tabs opened before the extension; `activeTab` is granted only for the current tab at the moment of that click. |
+| `http://*/*`, `https://*/*` (optional host permissions) | Requested dynamically per API origin once you enter a base URL, so the background can forward requests.                                                                    |
+| Content script on http/https pages                      | Renders the floating orb and the Shadow DOM panel.                                                                                                                         |
 
 No `tabs`, `webRequest`, `cookies` or `history` permissions are requested.
+
+## No floating orb after installing?
+
+1. **Check the folder**: load `dist/` (or the unzipped Release folder containing `manifest.json`, `background.js`, `content.js`, `assets/`, `ort/`), not the repository root.
+2. **Refresh the page**: tabs that were open before the extension was installed/reloaded do not get the content script automatically. Also `chrome://` / `edge://` pages and the browser's extension pages can never be injected — test on a normal website.
+3. **Restricted pages**: Chrome Web Store, PDF viewer and `file://` pages (unless "Allow access to file URLs" is enabled) are not injected.
+4. **After rebuilding**: click "Reload" on the extension card in `chrome://extensions`, then refresh the web page.
+5. Right-click → "Ask SightChat about selection" still works on tabs without a content script: it injects `content.js` on demand via `scripting` + `activeTab`.
 
 ## Privacy
 

@@ -134,6 +134,8 @@ export interface UiPrefs {
   includePageUrl: boolean;
   onboarded: boolean;
   summaryEnabled: boolean;
+  /** Auto-open the panel when the user selects text on a page. */
+  autoPopup: boolean;
 }
 
 export interface AppConfig {
@@ -155,6 +157,7 @@ export interface PublicConfig {
   autoExtract: boolean;
   extractEveryN: number;
   closeBehavior: CloseBehavior;
+  autoPopup: boolean;
   systemPrompt: string;
   hasLlm: boolean;
 }
