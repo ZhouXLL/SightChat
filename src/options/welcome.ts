@@ -132,8 +132,12 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
     out.className = 'hint';
     out.textContent = '正在测试…';
     const next = readForm();
+    const granted = await requestOrigins(next);
     await saveConfig(next);
-    await requestOrigins(next);
+    if (!granted) {
+      out.className = 'hint err';
+      out.textContent = '未授权访问接口域名';
+    }
     try {
       const res = await callRpc('test.llm', {});
       out.className = 'hint ok';
@@ -149,8 +153,8 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
     out.className = 'hint';
     out.textContent = '正在测试…';
     const next = readForm();
-    await saveConfig(next);
     await requestOrigins(next);
+    await saveConfig(next);
     try {
       const res = await callRpc('test.embedding', {});
       out.className = 'hint ok';
@@ -175,9 +179,9 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
       toast('请填写接口地址与模型名称', 'error');
       return;
     }
-    await requestOrigins(next);
+    const granted = await requestOrigins(next);
     await saveConfig(next);
-    toast('已保存', 'ok');
+    toast(granted ? '已保存' : '已保存，请到设置页授予接口访问权限', granted ? 'ok' : 'error');
     location.hash = '#/settings';
   });
 

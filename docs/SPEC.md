@@ -541,3 +541,4 @@ SightChat/
 - **长请求保活（v0.1.3）**：流式请求首字节前没有任何事件，MV3 worker 约 30 秒空闲即被回收导致「连接中断」。现在对话进行中内容脚本每 20 秒经 Port 发送 `ping`，worker 侧在 `runs.size > 0` 时每 15 秒调用 `chrome.runtime.getPlatformInfo()`，两者都会重置空闲计时器；无头浏览器 40 秒首字节延迟实测可正常收到回复。
 - **设置 / 记忆入口（v0.1.3）**：面板顶部的「设置」「记忆」按钮改为走 RPC `ui.open`，由 worker 调 `chrome.tabs.create` 打开 `options.html#/settings` / `#/memory`，避免内容脚本的 `window.open` 被站点弹窗策略拦截。
 - **界面改版（v0.1.3）**：对话面板改为输入框卡片（聚焦高亮）、圆角气泡、去边框工具按钮与极简头部；设置 / 引导 / 记忆页改为胶囊标签栏、卡片阴影、分段式布局；移除说明性小字（面板快捷键提示、设置与引导页描述句、记忆页副标题与格式提示等），仅保留字段标签与运行状态。
+- **网络错误定位（v0.1.4）**：背景 `enrichFetchError` 把 `Failed to fetch` 细分为两类——`chrome.permissions.contains` 缺少接口域名授权 → `perm_denied`「未授权访问 `<origin>`」；已授权仍失败 → `network`「无法连接 `<origin>`」。设置页新增未授权横幅与「授予访问权限」按钮；保存/测试连接时先调用 `chrome.permissions.request` 再写存储，保住用户手势；面板错误气泡对 `network` / `perm_denied` / `http_401` / `http_403` / `bad_url` / `bad_model` 显示「设置」按钮（`data-act="settings"` → `ui.open`）。

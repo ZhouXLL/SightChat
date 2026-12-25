@@ -90,6 +90,11 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
       <h1>设置</h1>
     </div>
 
+    <div class="grant-bar" id="grant-bar" hidden>
+      <span id="grant-text"></span>
+      <button class="btn small" id="btn-grant" type="button">授予访问权限</button>
+    </div>
+
     <section class="card">
       <h2>大模型（OpenAI 兼容）</h2>
       <label><span class="lbl">服务商模板</span><select id="llm-provider">${llmProviderOptions}</select></label>
@@ -203,6 +208,7 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
     const provider = checkedRadio('emb-provider') as EmbeddingProviderKind;
     embeddingLocalBox.style.display = provider === 'local' ? '' : 'none';
     embeddingApiBox.style.display = provider === 'api' ? '' : 'none';
+    void refreshGrant();
   }
 
   function readForm(): AppConfig {
@@ -245,6 +251,33 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
     };
   }
 
+  /** Show a banner while any configured API origin lacks host permission. */
+  async function refreshGrant(): Promise<void> {
+    const next = readForm();
+    const patterns: string[] = [];
+    const chat = originPattern(next.llm.baseUrl);
+    if (chat) patterns.push(chat);
+    if (next.embedding.provider === 'api') {
+      const emb = originPattern(next.embedding.baseUrl);
+      if (emb && !patterns.includes(emb)) patterns.push(emb);
+    }
+    const missing: string[] = [];
+    for (const p of patterns) {
+      let has: boolean;
+      try {
+        has = await chrome.permissions.contains({ origins: [p] });
+      } catch {
+        has = true;
+      }
+      if (!has) missing.push(p.replace(/\/\*$/, ''));
+    }
+    const bar = document.getElementById('grant-bar') as HTMLElement | null;
+    if (!bar) return;
+    bar.hidden = missing.length === 0;
+    const text = document.getElementById('grant-text');
+    if (text) text.textContent = missing.length ? `未授权访问 ${missing.join('、')}` : '';
+  }
+
   async function persist(configNext: AppConfig): Promise<void> {
     await saveConfig(configNext);
     await chrome.storage.local.set({ 'sightchat.ui': configNext.ui });
@@ -252,9 +285,17 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
 
   providerSelect.addEventListener('change', () => applyTemplate(providerSelect.value));
   modelInput.addEventListener('input', updateCap);
+  input('llm-base').addEventListener('change', () => void refreshGrant());
+  input('emb-base').addEventListener('change', () => void refreshGrant());
   document
     .querySelectorAll('input[name="emb-provider"]')
     .forEach((r) => r.addEventListener('change', toggleEmbeddingBox));
+
+  document.getElementById('btn-grant')?.addEventListener('click', async () => {
+    const granted = await requestOrigins(readForm());
+    await refreshGrant();
+    toast(granted ? '已授权' : '未授权', granted ? 'ok' : 'error');
+  });
 
   let savedEmbSig = embeddingSignature(config);
 
@@ -264,9 +305,11 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
       toast('接口地址需要以 http:// 或 https:// 开头', 'error');
       return;
     }
-    await requestOrigins(next);
+    // Request host origins first, while the click still counts as a user gesture.
+    const granted = await requestOrigins(next);
     await persist(next);
-    toast('设置已保存', 'ok');
+    await refreshGrant();
+    toast(granted ? '设置已保存' : '已保存，接口域名未授权', granted ? 'ok' : 'error');
 
     const embChanged = embeddingSignature(next) !== savedEmbSig;
     savedEmbSig = embeddingSignature(next);
@@ -290,11 +333,11 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
     const out = document.getElementById('llm-result') as HTMLElement;
     out.className = 'hint';
     out.textContent = '正在测试…';
-    await persist(next);
     const granted = await requestOrigins(next);
+    await persist(next);
     if (!granted) {
       out.className = 'hint err';
-      out.textContent = '未授予该域名的访问权限，测试可能失败';
+      out.textContent = '未授权访问接口域名';
     }
     try {
       const res = await callRpc('test.llm', {});
@@ -311,8 +354,8 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
     const out = document.getElementById('emb-result') as HTMLElement;
     out.className = 'hint';
     out.textContent = '正在测试…';
-    await persist(next);
     await requestOrigins(next);
+    await persist(next);
     try {
       const res = await callRpc('test.embedding', {});
       out.className = 'hint ok';
@@ -367,4 +410,5 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
 
   toggleEmbeddingBox();
   updateCap();
+  void refreshGrant();
 }

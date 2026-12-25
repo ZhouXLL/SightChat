@@ -18,6 +18,7 @@ import {
   type RpcResponse,
 } from '../shared/protocol';
 import { estimateTokens } from '../shared/tokens';
+import { originOf, originPattern } from '../shared/url';
 import type {
   AppConfig,
   AssetRecord,
@@ -167,6 +168,31 @@ async function deleteSession(id: string): Promise<{ deleted: boolean }> {
 }
 
 /* --------------------------------- chat flow -------------------------------- */
+
+/**
+ * Turn a bare "Failed to fetch" into something the user can act on: either the
+ * host permission for the API origin was never granted, or the origin really is
+ * unreachable (offline, DNS, firewall, missing proxy).
+ */
+async function enrichFetchError(err: unknown, baseUrl: string): Promise<unknown> {
+  const info = errorInfo(err);
+  if (info.code !== 'network') return err;
+  const origin = originOf(baseUrl);
+  if (!origin) return err;
+  const pattern = originPattern(baseUrl);
+  let granted = true;
+  if (pattern) {
+    try {
+      granted = await chrome.permissions.contains({ origins: [pattern] });
+    } catch {
+      granted = true;
+    }
+  }
+  if (!granted) {
+    return new ApiError('perm_denied', `未授权访问 ${origin}，请在设置页点击「授予访问权限」`);
+  }
+  return new ApiError('network', `无法连接 ${origin}，请检查接口地址、网络或代理`);
+}
 
 async function handleChat(port: chrome.runtime.Port, msg: PortChatMessage): Promise<void> {
   const { runId, conversationId } = msg;
@@ -372,7 +398,8 @@ async function handleChat(port: chrome.runtime.Port, msg: PortChatMessage): Prom
       notice: notice || undefined,
     });
   } catch (err) {
-    const info = errorInfo(err);
+    const cfg = await loadConfig().catch(() => null);
+    const info = errorInfo(await enrichFetchError(err, cfg?.llm.baseUrl ?? ''));
     post(port, { t: 'error', runId, code: info.code, message: info.message });
   } finally {
     runs.delete(runId);
@@ -532,22 +559,35 @@ async function handleRpc(req: RpcRequest): Promise<unknown> {
     case 'test.llm': {
       const config = await loadConfig();
       const started = Date.now();
-      const result = await streamChat(
-        config.llm,
-        [{ role: 'user', content: '请只回复：OK' }],
-        AbortSignal.timeout(TEST_TIMEOUT_MS),
-        () => {},
-      );
+      let result: Awaited<ReturnType<typeof streamChat>>;
+      try {
+        result = await streamChat(
+          config.llm,
+          [{ role: 'user', content: '请只回复：OK' }],
+          AbortSignal.timeout(TEST_TIMEOUT_MS),
+          () => {},
+        );
+      } catch (err) {
+        throw await enrichFetchError(err, config.llm.baseUrl);
+      }
       return { latencyMs: Date.now() - started, reply: result.text.slice(0, 60), model: config.llm.model };
     }
     case 'test.embedding': {
       const config = await loadConfig();
       const started = Date.now();
-      const res = await embedTexts(
-        config.embedding,
-        ['SightChat embedding test'],
-        AbortSignal.timeout(TEST_TIMEOUT_MS),
-      );
+      let res: Awaited<ReturnType<typeof embedTexts>>;
+      try {
+        res = await embedTexts(
+          config.embedding,
+          ['SightChat embedding test'],
+          AbortSignal.timeout(TEST_TIMEOUT_MS),
+        );
+      } catch (err) {
+        throw await enrichFetchError(
+          err,
+          config.embedding.provider === 'api' ? config.embedding.baseUrl : '',
+        );
+      }
       return { latencyMs: Date.now() - started, dim: res.dim, model: res.model };
     }
   }

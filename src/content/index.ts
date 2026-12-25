@@ -70,6 +70,7 @@ const state = {
   images: [] as PendingImage[],
   streaming: null as Streaming | null,
   streamError: null as string | null,
+  streamErrorCode: null as string | null,
   pendingJobs: 0,
 };
 
@@ -454,6 +455,7 @@ function boot(): void {
         const s = state.streaming;
         state.streaming = null;
         state.streamError = '连接中断，请重试';
+        state.streamErrorCode = 'disconnect';
         state.selection = s.userSelection;
         ui.input.value = s.userText;
         autoGrow();
@@ -489,7 +491,7 @@ function boot(): void {
         void finishStreaming();
         break;
       case 'error':
-        onStreamError(msg.message || '请求失败');
+        onStreamError(msg.message || '请求失败', msg.code);
         break;
       default:
         break;
@@ -561,6 +563,22 @@ function boot(): void {
     scrollToBottom();
   }
 
+  const SETTINGS_HINT_CODES = new Set([
+    'network',
+    'perm_denied',
+    'bad_url',
+    'bad_model',
+    'not_configured',
+    'http_401',
+    'http_403',
+  ]);
+
+  function errorHtml(message: string, code: string | null): string {
+    const btn =
+      code && SETTINGS_HINT_CODES.has(code) ? '<button type="button" data-act="settings">设置</button>' : '';
+    return `<div class="sc-error"><span>${escapeHtml(message)}</span>${btn}</div>`;
+  }
+
   function renderMessages(): void {
     const parts: string[] = [];
     const cfg = state.config;
@@ -580,7 +598,7 @@ function boot(): void {
       parts.push(userMessageHtml(s.userText, s.userSelection, s.userImages));
       parts.push(`<div class="sc-msg sc-assistant" id="sc-stream">${streamingInner(s)}</div>`);
     }
-    if (state.streamError) parts.push(`<div class="sc-error">${escapeHtml(state.streamError)}</div>`);
+    if (state.streamError) parts.push(errorHtml(state.streamError, state.streamErrorCode));
     ui.msgs.innerHTML = parts.join('');
     scrollToBottom(true);
   }
@@ -834,11 +852,12 @@ function boot(): void {
     renderAll();
   }
 
-  function onStreamError(message: string): void {
+  function onStreamError(message: string, code?: string): void {
     stopPing();
     const s = state.streaming;
     state.streaming = null;
     state.streamError = message;
+    state.streamErrorCode = code ?? null;
     if (s) {
       // Give the user their input back so nothing is lost on failure.
       state.selection = s.userSelection;

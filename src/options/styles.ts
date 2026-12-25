@@ -105,6 +105,8 @@ select { max-width: 340px; }
 
 /* misc */
 .savebar { position: sticky; bottom: 16px; display: flex; justify-content: flex-end; padding: 12px 0 4px; background: linear-gradient(transparent, var(--bg) 55%); }
+.grant-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; margin-bottom: 16px; border-radius: 12px; font-size: 13px; background: color-mix(in srgb, #f59e0b 14%, var(--card)); border: 1px solid color-mix(in srgb, #f59e0b 40%, var(--line)); color: var(--text); }
+.grant-bar[hidden] { display: none; }
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(10px); background: #111827; color: #fff; padding: 9px 18px; border-radius: 999px; font-size: 13px; opacity: 0; pointer-events: none; transition: all .18s ease; z-index: 99; box-shadow: 0 8px 24px rgba(15, 23, 42, .25); }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 .toast.error { background: var(--danger); }
