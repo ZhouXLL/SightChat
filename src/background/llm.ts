@@ -103,26 +103,39 @@ export async function streamChat(
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (config.apiKey.trim()) headers.Authorization = `Bearer ${config.apiKey.trim()}`;
 
-  const buildBody = (withTemperature: boolean): string => {
+  const buildBody = (withTemperature: boolean, withMaxTokens: boolean): string => {
     const body: Record<string, unknown> = {
       model: config.model.trim(),
       messages,
       stream: true,
-      max_tokens: Math.max(16, Math.floor(config.maxTokens || 1024)),
     };
+    const maxTokens = Math.floor(config.maxTokens || 0);
+    if (withMaxTokens && maxTokens > 0) body.max_tokens = Math.max(16, maxTokens);
     if (withTemperature) body.temperature = config.temperature;
     return JSON.stringify(body);
   };
 
-  let res = await fetch(url, { method: 'POST', headers, body: buildBody(true), signal });
-  if (res.status === 400) {
+  let withTemperature = true;
+  let withMaxTokens = Math.floor(config.maxTokens || 0) > 0;
+  let res: Response;
+  // Some reasoning models reject `temperature`; newer OpenAI models reject
+  // `max_tokens` (they want max_completion_tokens). Drop whichever is refused
+  // and retry (at most once per parameter).
+  for (let attempt = 0; ; attempt++) {
+    res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: buildBody(withTemperature, withMaxTokens),
+      signal,
+    });
+    if (res.status !== 400) break;
     const detail = await safeText(res);
-    // Some reasoning models reject `temperature`; retry once without it.
-    if (/temperature/i.test(detail)) {
-      res = await fetch(url, { method: 'POST', headers, body: buildBody(false), signal });
-    } else {
-      throw new ApiError('http_400', detail || 'Bad Request');
-    }
+    const dropTemp = withTemperature && /temperature/i.test(detail);
+    const dropMax = withMaxTokens && /max_tokens|max_completion_tokens|max_output_tokens/i.test(detail);
+    if (!dropTemp && !dropMax) throw new ApiError('http_400', detail || 'Bad Request');
+    if (attempt >= 2) throw new ApiError('http_400', detail || 'Bad Request');
+    if (dropTemp) withTemperature = false;
+    if (dropMax) withMaxTokens = false;
   }
   if (!res.ok) {
     const detail = await safeText(res);

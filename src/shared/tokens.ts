@@ -70,9 +70,13 @@ export function truncateMiddle(text: string, maxTokens: number): TruncateResult 
   return { text: `${head}${marker}${tail}`, truncated: true, droppedChars };
 }
 
+/** Output tokens to reserve when the user leaves max_tokens at 0 (provider default). */
+const DEFAULT_OUTPUT_RESERVE = 4096;
+
 /** Usable prompt budget after reserving max_tokens and a safety margin. */
 export function promptBudget(contextWindow: number, maxTokens: number): number {
   const cw = contextWindow > 0 ? contextWindow : UNKNOWN_CONTEXT_WINDOW;
-  const safe = Math.floor(cw * (1 - CONTEXT_SAFETY)) - Math.max(0, maxTokens);
+  const reserve = maxTokens > 0 ? maxTokens : DEFAULT_OUTPUT_RESERVE;
+  const safe = Math.floor(cw * (1 - CONTEXT_SAFETY)) - reserve;
   return Math.max(256, safe);
 }

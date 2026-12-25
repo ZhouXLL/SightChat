@@ -55,4 +55,8 @@ describe('promptBudget', () => {
   it('never goes below 256', () => {
     expect(promptBudget(100, 500)).toBe(256);
   });
+
+  it('reserves a default output budget when max_tokens is 0 (not sent)', () => {
+    expect(promptBudget(0, 0)).toBe(Math.floor(8192 * 0.85) - 4096);
+  });
 });

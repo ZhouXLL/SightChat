@@ -8,6 +8,9 @@ export function mergeConfig(raw: unknown): AppConfig {
   if (!raw || typeof raw !== 'object') return base;
   const r = raw as Partial<AppConfig>;
   const llm = { ...base.llm, ...(r.llm ?? {}) };
+  // v4: the old 1024-token default cut long answers off; lift configs still on it.
+  const storedVersion = typeof r.version === 'number' ? r.version : 0;
+  if (storedVersion < 4 && llm.maxTokens === 1024) llm.maxTokens = base.llm.maxTokens;
   const embedding = { ...base.embedding, ...(r.embedding ?? {}) };
   const ui = { ...base.ui, ...(r.ui ?? {}) };
   return {

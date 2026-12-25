@@ -91,7 +91,9 @@ export const PANEL_CSS = `
 .sc-reason summary { cursor: pointer; }
 .sc-think { white-space: pre-wrap; margin-top: 4px; color: #6b7280; }
 .sc-meta { margin-top: 8px; font-size: 11px; color: #9ca3af; border-top: 1px solid #f1f2f6; padding-top: 6px; }
-.sc-warn { margin-top: 6px; font-size: 11px; color: #b45309; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 2px 6px; }
+.sc-warn { margin-top: 6px; font-size: 11px; color: #b45309; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 3px 6px 3px 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sc-warn button { flex: none; border: 1px solid #fde68a; background: #fff; color: #b45309; border-radius: 6px; padding: 1px 8px; font-size: 11px; }
+.sc-warn button:hover { background: #fef3c7; }
 .sc-typing { color: #9ca3af; }
 .sc-attn { font-size: 11px; color: #9ca3af; }
 .sc-user .sc-attn { color: rgba(255, 255, 255, .8); margin-bottom: 3px; }

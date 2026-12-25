@@ -537,7 +537,9 @@ function boot(): void {
     const reasoning = m.reasoning
       ? `<details class="sc-reason"><summary>思考过程</summary><div class="sc-think">${escapeHtml(m.reasoning)}</div></details>`
       : '';
-    const trunc = m.truncated ? '<div class="sc-warn">达到输出上限，可能已截断</div>' : '';
+    const trunc = m.truncated
+      ? '<div class="sc-warn"><span>达到输出上限，回答可能被截断</span><button type="button" data-act="settings">调大 max_tokens</button></div>'
+      : '';
     const meta = m.injected ? metaHtml(m.injected) : '';
     return `<div class="sc-msg sc-assistant">${reasoning}<div class="sc-md">${renderMarkdown(m.content)}</div>${trunc}${meta}</div>`;
   }

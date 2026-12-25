@@ -44,13 +44,13 @@ export const DEFAULT_SYSTEM_PROMPT =
   '如果上下文里提供了用户画像或长期记忆，请自然地利用它们，但不要编造记忆中没有的信息。';
 
 export const DEFAULT_CONFIG: AppConfig = {
-  version: 3,
+  version: 4,
   llm: {
     baseUrl: '',
     apiKey: '',
     model: '',
     temperature: 0.7,
-    maxTokens: 1024,
+    maxTokens: 4096,
     contextWindow: 0,
   },
   embedding: {

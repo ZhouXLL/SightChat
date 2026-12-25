@@ -108,7 +108,7 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
       <div class="mismatch" id="llm-mismatch" hidden></div>
       <div class="row">
         <label style="flex:1 1 110px"><span class="lbl">temperature</span><input id="llm-temp" type="number" step="0.1" min="0" max="2" value="${config.llm.temperature}" /></label>
-        <label style="flex:1 1 110px"><span class="lbl">max_tokens</span><input id="llm-max" type="number" step="256" min="64" value="${config.llm.maxTokens}" /></label>
+        <label style="flex:1 1 110px"><span class="lbl">max_tokens（0 不传）</span><input id="llm-max" type="number" step="256" min="0" value="${config.llm.maxTokens}" /></label>
         <label style="flex:2 1 240px;align-self:flex-end"><span class="lbl">模型能力</span><div class="hint" id="llm-cap" style="padding-bottom:9px"></div></label>
       </div>
       <label><span class="lbl">系统提示词</span><textarea id="sys-prompt" rows="4">${esc(config.systemPrompt)}</textarea></label>
@@ -288,7 +288,7 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
         apiKey: input('llm-key').value.trim(),
         model: modelInput.value.trim(),
         temperature: Math.min(2, Math.max(0, num('llm-temp', 0.7))),
-        maxTokens: Math.max(64, Math.floor(num('llm-max', 1024))),
+        maxTokens: Math.max(0, Math.floor(num('llm-max', 4096))),
         contextWindow: Math.max(0, Math.floor(num('llm-ctx', 0))),
       },
       embedding: {
