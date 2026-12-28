@@ -27,6 +27,13 @@ SightChat is a Manifest V3 browser extension: select text on any webpage, ask qu
     </td>
   </tr>
   <tr>
+    <td align="center" colspan="2">
+      <img src="docs/images/video-summary.png" width="700" alt="Video caption summary: on a captioned course video page the panel shows a TL;DR, timestamped chapter outline and key takeaway"><br>
+      <b>Video caption summary</b><br>
+      <sub>Reads the full caption track (YouTube / Bilibili / TED / any page with caption tracks) and produces timestamped chapters you can click to seek</sub>
+    </td>
+  </tr>
+  <tr>
     <td align="center">
       <img src="docs/images/conv-menu.png" width="350" alt="Custom conversation dropdown menu"><br>
       <b>Isolated conversations</b><br>

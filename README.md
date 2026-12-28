@@ -27,6 +27,13 @@ SightChat 是一款基于 Manifest V3 的浏览器扩展：在任意网页划词
     </td>
   </tr>
   <tr>
+    <td align="center" colspan="2">
+      <img src="docs/images/video-summary.png" width="700" alt="视频字幕总结：带字幕的课程视频页面上，面板输出一句话总结、带时间戳的章节概览与关键结论"><br>
+      <b>视频字幕总结</b><br>
+      <sub>读取视频的完整字幕（YouTube / B 站 / TED / 带字幕的网页视频），输出带时间戳的章节概览，点击时间点直接跳转播放</sub>
+    </td>
+  </tr>
+  <tr>
     <td align="center">
       <img src="docs/images/conv-menu.png" width="350" alt="自绘的会话切换下拉菜单"><br>
       <b>多会话隔离与切换</b><br>
