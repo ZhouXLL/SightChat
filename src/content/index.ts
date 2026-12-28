@@ -22,8 +22,8 @@ const HOST_ID = 'sightchat-shadow-host';
 const MAX_IMAGES = 4;
 const BALL_SIZE = 48;
 /** Vertical room the expanded orb capsule needs above / below the ball box. */
-const ORB_TOP_SPACE = 86;
-const ORB_BOTTOM_SPACE = 46;
+const ORB_TOP_SPACE = 126;
+const ORB_BOTTOM_SPACE = 126;
 const BALL_MARGIN = 12;
 /** Drop within this many px of the left/right edge to dock the orb there. */
 const BALL_SNAP = 24;

@@ -31,25 +31,9 @@ export const PANEL_CSS = `
 .sc-ball.sc-dock-right.sc-peek:hover { transform: translateX(6px); }
 .sc-ball.sc-dragging { transition: none; transform: scale(1.06); cursor: grabbing; }
 
-.sc-ball-body {
-  position: absolute; left: 0; top: 0; width: 48px; height: 48px; border-radius: 24px;
-  background: transparent; box-shadow: none;
-  transition: top .32s cubic-bezier(.22, 1, .36, 1), height .32s cubic-bezier(.22, 1, .36, 1), box-shadow .24s ease, background .2s ease;
-}
-.sc-ball.sc-dock-left .sc-ball-body { border-radius: 0 24px 24px 0; }
-.sc-ball.sc-dock-right .sc-ball-body { border-radius: 24px 0 0 24px; }
-/* At rest only the ink S is visible; the dark capsule appears when hovered / focused. */
-.sc-ball.sc-expanded .sc-ball-body {
-  top: -86px; height: 180px;
-  background: linear-gradient(180deg, #262626 0%, #0d0d0d 60%, #0a0a0a 100%);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, .32), 0 3px 10px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .08), inset 0 1px 0 rgba(255, 255, 255, .14);
-}
-.sc-ball.sc-expanded:hover .sc-ball-body { background: linear-gradient(180deg, #2e2e2e 0%, #141414 60%, #0d0d0d 100%); }
-.sc-ball.sc-off.sc-expanded .sc-ball-body { background: linear-gradient(180deg, #a3a3a3 0%, #8e8e8e 100%); box-shadow: 0 4px 14px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .04), inset 0 1px 0 rgba(255, 255, 255, .14); }
-/* Near a horizontal edge the capsule opens entirely to the roomier side. */
-.sc-ball.sc-expanded.sc-down .sc-ball-body { top: 0; height: 174px; }
-.sc-ball.sc-expanded.sc-up .sc-ball-body { top: -126px; height: 174px; }
-.sc-ball:focus-visible .sc-ball-body { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #0d0d0d, 0 8px 24px rgba(0, 0, 0, .26); }
+/* At rest only the ink S is visible; the buttons surface as white glass bubbles on hover / focus. */
+.sc-ball-body { display: none; }
+.sc-ball:focus-visible .sc-ball-icon { border-radius: 24px; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #0d0d0d; }
 
 .sc-ball-icon {
   position: absolute; left: 0; top: 0; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
@@ -67,25 +51,27 @@ export const PANEL_CSS = `
 .sc-ball-tools-top { bottom: 52px; transform: translateY(10px) scale(.88); transform-origin: 50% 100%; }
 .sc-ball-tools-bottom { top: 52px; transform: translateY(-10px) scale(.88); transform-origin: 50% 0; }
 .sc-ball.sc-expanded .sc-ball-tools { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition-delay: .06s, .06s, 0s; }
+/* Near a horizontal edge the whole button stack flips to the roomier side. */
 .sc-ball.sc-expanded.sc-down .sc-ball-tools-top { bottom: auto; top: 52px; transform-origin: 50% 0; }
 .sc-ball.sc-expanded.sc-down .sc-ball-tools-bottom { top: 132px; }
 .sc-ball.sc-expanded.sc-up .sc-ball-tools-bottom { top: auto; bottom: 52px; transform-origin: 50% 100%; }
 .sc-ball.sc-expanded.sc-up .sc-ball-tools-top { bottom: 92px; }
 
+/* White frosted glass bubbles with ink icons, matching the ink S. */
 .sc-orb-btn {
   width: 36px; height: 36px; padding: 0; flex: none;
   display: inline-flex; align-items: center; justify-content: center;
-  border: 1px solid rgba(255, 255, 255, .12); border-radius: 50%;
-  background: rgba(255, 255, 255, .06); color: rgba(255, 255, 255, .88);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1);
-  transition: background .16s ease, border-color .16s ease, color .16s ease, transform .16s ease, box-shadow .16s ease;
+  border: none; border-radius: 50%;
+  background: rgba(255, 255, 255, .94); color: #18181b;
+  -webkit-backdrop-filter: blur(12px) saturate(1.3); backdrop-filter: blur(12px) saturate(1.3);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, .2), 0 0 0 1px rgba(0, 0, 0, .06), inset 0 1px 0 rgba(255, 255, 255, .9);
+  transition: background .16s ease, color .16s ease, transform .16s ease, box-shadow .16s ease, opacity .16s ease;
 }
 .sc-orb-btn svg { display: block; flex: none; }
-.sc-orb-btn:hover { background: #fff; border-color: #fff; color: #0d0d0d; transform: scale(1.06); box-shadow: 0 3px 10px rgba(0, 0, 0, .3); }
+.sc-orb-btn:hover { background: #111; color: #fff; transform: scale(1.08); box-shadow: 0 8px 20px rgba(0, 0, 0, .32), 0 0 0 1px rgba(0, 0, 0, .18); }
 .sc-orb-btn:active { transform: scale(.94); }
-.sc-orb-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px #0d0d0d, 0 0 0 4px #fff; }
-.sc-orb-btn:disabled { opacity: .32; cursor: default; background: rgba(255, 255, 255, .04); border-color: rgba(255, 255, 255, .06); color: rgba(255, 255, 255, .7); transform: none; box-shadow: none; }
-.sc-ball.sc-off .sc-orb-btn { border-color: rgba(255, 255, 255, .3); }
+.sc-orb-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px #0d0d0d, 0 0 0 4px #fff, 0 6px 16px rgba(0, 0, 0, .2); }
+.sc-orb-btn:disabled { opacity: .42; cursor: default; background: rgba(255, 255, 255, .82); color: #71717a; transform: none; box-shadow: 0 4px 12px rgba(0, 0, 0, .12), 0 0 0 1px rgba(0, 0, 0, .06); }
 
 .sc-ball-dot { position: absolute; left: 4px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: #f59e0b; border: 2px solid #fff; display: none; }
 .sc-ball.sc-has-sel .sc-ball-dot { display: block; }
