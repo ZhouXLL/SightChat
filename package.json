@@ -1,6 +1,6 @@
 {
   "name": "sightchat",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "description": "BYOK 网页划词 AI 对话 Chrome 扩展 · 本地记忆 · 零后端",
   "type": "module",

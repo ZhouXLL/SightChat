@@ -21,6 +21,9 @@ import { PANEL_CSS } from './styles';
 const HOST_ID = 'sightchat-shadow-host';
 const MAX_IMAGES = 4;
 const BALL_SIZE = 48;
+/** Vertical room the expanded orb capsule needs above / below the ball box. */
+const ORB_TOP_SPACE = 86;
+const ORB_BOTTOM_SPACE = 46;
 const BALL_MARGIN = 12;
 /** Drop within this many px of the left/right edge to dock the orb there. */
 const BALL_SNAP = 24;
@@ -56,7 +59,7 @@ interface Streaming {
 
 interface Ui {
   shadow: ShadowRoot;
-  ball: HTMLButtonElement;
+  ball: HTMLElement;
   panel: HTMLElement;
   convSelect: HTMLSelectElement;
   jobsBar: HTMLElement;
@@ -97,10 +100,18 @@ const ICON_SEND =
 
 const PANEL_HTML = `
   <div class="sc-root">
-    <button class="sc-ball" data-act="ball" title="打开 SightChat" aria-label="打开 SightChat">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5H7l-4 3V11.5a8.5 8.5 0 0 1 8.5-8.5h1A8.38 8.38 0 0 1 21 11.5z"/></svg>
+    <div class="sc-ball" data-act="ball" role="button" tabindex="0" title="打开 SightChat" aria-label="打开 SightChat">
+      <span class="sc-ball-body"></span>
+      <span class="sc-ball-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5H7l-4 3V11.5a8.5 8.5 0 0 1 8.5-8.5h1A8.38 8.38 0 0 1 21 11.5z"/></svg></span>
+      <div class="sc-ball-tools sc-ball-tools-top">
+        <button type="button" class="sc-orb-btn" data-act="read-page" title="整页速读：概括总结当前网页正文" aria-label="整页速读"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 12h7M9 16h5"/></svg></button>
+        <button type="button" class="sc-orb-btn" data-act="summarize-video" title="视频总结：分析当前页面带字幕的视频" aria-label="视频总结"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg></button>
+      </div>
+      <div class="sc-ball-tools sc-ball-tools-bottom">
+        <button type="button" class="sc-orb-btn" data-act="settings" title="设置" aria-label="设置"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9"/><circle cx="16.5" cy="7" r="2.2"/><path d="M20 17h-9"/><circle cx="7.5" cy="17" r="2.2"/></svg></button>
+      </div>
       <span class="sc-ball-dot"></span>
-    </button>
+    </div>
 
     <section class="sc-panel" hidden>
       <header class="sc-head">
@@ -120,11 +131,6 @@ const PANEL_HTML = `
         <button type="button" data-act="rename-conv" title="重命名" aria-label="重命名"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 7.5l3 3"/></svg></button>
         <button type="button" data-act="del-conv" title="删除会话" aria-label="删除会话"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6.5 7l.8 12.1A1 1 0 0 0 8.3 20h7.4a1 1 0 0 0 1-.9L17.5 7"/></svg></button>
         <button type="button" data-act="export-md" title="整理为 Markdown 文档并下载" aria-label="导出 Markdown 文档"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/></svg></button>
-      </div>
-
-      <div class="sc-actions">
-        <button type="button" data-act="read-page" title="概括总结当前网页正文"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 12h7M9 16h5"/></svg><span>整页速读</span></button>
-        <button type="button" data-act="summarize-video" title="总结分析当前页面带字幕的视频"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg><span>视频总结</span></button>
       </div>
 
       <div class="sc-jobs" hidden>
@@ -199,7 +205,7 @@ function boot(): void {
   const q = <T extends HTMLElement>(sel: string): T => shadow.querySelector(sel) as T;
   const ui: Ui = {
     shadow,
-    ball: q<HTMLButtonElement>('.sc-ball'),
+    ball: q<HTMLElement>('.sc-ball'),
     panel: q<HTMLElement>('.sc-panel'),
     convSelect: q<HTMLSelectElement>('.sc-conv'),
     jobsBar: q<HTMLElement>('.sc-jobs'),
@@ -300,8 +306,16 @@ function boot(): void {
 
   /** Half-hide a docked orb only while it is idle and the panel is closed. */
   function updatePeek(): void {
-    const peek = ball.dock !== null && !state.open && !ball.hover && !ball.focus && !ball.dragging;
+    const expanded = !ball.dragging && (ball.hover || ball.focus);
+    const peek = ball.dock !== null && !state.open && !expanded && !ball.dragging;
     ui.ball.classList.toggle('sc-peek', peek);
+    ui.ball.classList.toggle('sc-expanded', expanded);
+    // Flip the action tray to the roomier side when the orb hugs a horizontal edge.
+    const spaceBelow = window.innerHeight - (ball.y + BALL_SIZE);
+    const flipDown = expanded && ball.y < ORB_TOP_SPACE && spaceBelow >= ORB_BOTTOM_SPACE;
+    const flipUp = expanded && !flipDown && spaceBelow < ORB_BOTTOM_SPACE && ball.y >= ORB_TOP_SPACE;
+    ui.ball.classList.toggle('sc-down', flipDown);
+    ui.ball.classList.toggle('sc-up', flipUp);
   }
 
   /* ------------------------- panel: size / position ------------------------- */
@@ -506,6 +520,9 @@ function boot(): void {
 
   ui.ball.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // Presses on the quick-action buttons belong to those buttons, not a drag.
+    const actEl = e.target instanceof Element ? e.target.closest('[data-act]') : null;
+    if (actEl && actEl !== ui.ball) return;
     // Mouse focus should not keep a docked orb expanded; only keyboard focus does.
     ball.focus = false;
     updatePeek();
@@ -569,13 +586,23 @@ function boot(): void {
     ball.hover = false;
     updatePeek();
   });
-  ui.ball.addEventListener('focus', () => {
-    ball.focus = ui.ball.matches(':focus-visible');
+  // focusin/focusout bubble (unlike focus/blur), so they cover the orb and its
+  // quick-action buttons. Keyboard focus keeps the capsule open; mouse focus does not.
+  ui.ball.addEventListener('focusin', (e) => {
+    ball.focus = e.target instanceof HTMLElement && e.target.matches(':focus-visible');
     updatePeek();
   });
-  ui.ball.addEventListener('blur', () => {
+  ui.ball.addEventListener('focusout', () => {
     ball.focus = false;
     updatePeek();
+  });
+  ui.ball.addEventListener('keydown', (e) => {
+    if (e.target !== ui.ball) return;
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    if (Date.now() - dragEndedAt < 350) return;
+    if (state.open) requestClose();
+    else void openPanel();
   });
 
   window.addEventListener('resize', () => {
@@ -1201,6 +1228,9 @@ function boot(): void {
     if (state.streaming) return;
     if (!state.convId) await createNewConversation();
     if (!state.convId) return;
+    // The summary streams into the panel, so make sure it is visible.
+    if (!state.open) await openPanel();
+    if (state.streaming) return;
 
     const runId = newId('run');
     state.videoIndex = videoIndex;
@@ -1308,6 +1338,14 @@ function boot(): void {
     switch (act) {
       case 'ball':
         if (Date.now() - dragEndedAt < 350) break;
+        // While the capsule is stretched only its centre icon toggles the panel;
+        // the surrounding glass is just a surface to grab and drag.
+        if (
+          ui.ball.classList.contains('sc-expanded') &&
+          !(e.target instanceof Element && e.target.closest('.sc-ball-icon'))
+        ) {
+          break;
+        }
         // Click toggles the panel; press-and-drag moves the orb.
         if (state.open) requestClose();
         else void openPanel();

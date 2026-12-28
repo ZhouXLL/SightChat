@@ -15,8 +15,8 @@ SightChat is a Manifest V3 browser extension: select text on any webpage, ask qu
 - **Resizable chat panel**: minimal monochrome UI; hover any edge or corner of the panel and drag to resize, and the size is remembered.
 - **Image input**: click the image icon or paste (auto-compressed to 1536px), sent in OpenAI multimodal format; warns when the model's vision support is unknown.
 - **Voice input**: click the voice icon to use the browser Web Speech API → text, no LLM involved.
-- **One-click page summary**: distills the current article into a TL;DR, key points and notable details, with automatic chunking for long pages.
-- **Video caption summary**: reads YouTube / WebVTT captions and produces timestamped chapters you can click to seek directly (no captions = clear notice, no audio upload).
+- **One-click page summary**: hover the floating orb and click the top quick-action button to distill the current article into a TL;DR, key points and notable details, with automatic chunking for long pages.
+- **Video caption summary**: hover the floating orb and click the top quick-action button to read YouTube / WebVTT captions and produce timestamped chapters you can click to seek directly (no captions = clear notice, no audio upload).
 - **Export**: asks the model to turn the current chat into a structured Markdown document (summary, conclusions, steps) and downloads it.
 - **Works in 3 steps**: built-in provider templates; local embedding model (transformers.js) runs inside the browser with no extra key.
 
@@ -45,7 +45,7 @@ Load `dist/` as an unpacked extension.
 2. **Embedding**: keep the default local model (downloads ~23 MB once, no key needed) or switch to your own Embedding API.
 3. Accept the privacy note and click **Finish**.
 
-A floating orb appears on the right edge of web pages: **select any text with the mouse and the chat panel pops up automatically with the selection attached**. Click the orb to open or collapse the panel at any time; press and drag it to move it anywhere (dropping it at the left/right edge docks it, and it half-hides once the pointer leaves). The "auto popup on selection" switch in the panel footer (or in Settings) turns the auto popup off.
+A floating orb appears on the right edge of web pages: **select any text with the mouse and the chat panel pops up automatically with the selection attached**. Click the orb to open or collapse the panel at any time; press and drag it to move it anywhere (dropping it at the left/right edge docks it, and it half-hides once the pointer leaves). **Hover or keyboard-focus the orb and it stretches into a capsule with quick-action buttons — page summary and video summary above, Settings below** — which disappear again as soon as the pointer leaves. The "auto popup on selection" switch in the panel footer (or in Settings) turns the auto popup off.
 
 > ⚠️ **Load the `dist/` folder** (the root `manifest.json` is build input; the repo root is not a loadable extension). Reload already-open tabs once after installing or rebuilding.
 
