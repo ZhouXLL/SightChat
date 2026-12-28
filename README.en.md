@@ -1,6 +1,6 @@
 # SightChat
 
-> Select-to-chat AI assistant · page summaries · Bilibili / YouTube / TED video summarization · local long-term memory · image & voice input · OpenAI, DeepSeek, Kimi, Ollama and more.
+> Select-to-chat AI assistant · page summaries · video caption summaries · local long-term memory · image & voice input · works with cloud and local models.
 
 SightChat is a Manifest V3 browser extension: select text on any webpage, ask questions, and chat. You supply your own LLM / Embedding keys. There is **no server**: conversations, long-term memories, vectors and the user profile all live in your browser's local storage.
 

@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [0.1.24] - 2026-12-28
+
+### Changed
+
+- **插件介绍去掉具体平台与模型名**：`manifest.json` / `package.json` description 与 README（中英文）副标题改为「网页划词 AI 对话 · 整页速读 · 视频字幕总结 · 本地长期记忆 · 图片与语音输入 · 支持云端与本地多种模型」，不再逐一列举 B 站 / YouTube / TED 与 OpenAI / DeepSeek / Kimi / Ollama 等具体名称（59 字符）。
+
 ## [0.1.23] - 2026-12-28
 
 ### Changed

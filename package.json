@@ -1,8 +1,8 @@
 {
   "name": "sightchat",
-  "version": "0.1.23",
+  "version": "0.1.24",
   "private": true,
-  "description": "网页划词 AI 对话 · 整页速读 · B 站 / YouTube / TED 视频字幕总结 · 本地长期记忆 · 图片与语音输入 · 支持 OpenAI / DeepSeek / Kimi / Ollama 等模型",
+  "description": "网页划词 AI 对话 · 整页速读 · 视频字幕总结 · 本地长期记忆 · 图片与语音输入 · 支持云端与本地多种模型",
   "type": "module",
   "license": "MIT",
   "repository": {
