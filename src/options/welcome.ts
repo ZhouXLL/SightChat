@@ -28,8 +28,8 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
     <div class="step">
       <h2><span class="num">1</span> 连接大模型</h2>
       <div class="chips" id="w-providers">${chips}</div>
-      <label><span class="lbl">接口地址（Base URL）</span><input id="w-base" type="text" value="${esc(config.llm.baseUrl || 'https://api.deepseek.com/v1')}" /></label>
       <label><span class="lbl">API Key</span><input id="w-key" type="password" placeholder="sk-..." value="${esc(config.llm.apiKey)}" autocomplete="off" /></label>
+      <label><span class="lbl">接口地址（Base URL）</span><input id="w-base" type="text" value="${esc(config.llm.baseUrl || 'https://api.deepseek.com/v1')}" /></label>
       <div class="row">
         <label style="flex:2 1 240px"><span class="lbl">模型名称</span><input id="w-model" type="text" value="${esc(config.llm.model || 'deepseek-chat')}" /></label>
         <label style="flex:0 0 auto;align-self:end;margin-bottom:10px"><button class="btn" id="w-test-llm" type="button">测试连接</button></label>
@@ -57,18 +57,12 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
       </div>
     </div>
 
-    <div class="step">
-      <h2><span class="num">3</span> 隐私</h2>
-      <ul class="plain-list">
-        <li>API Key、对话与记忆仅保存在本机，无后端、不上传。</li>
-        <li>外部请求仅限：你配置的模型 API、本地模型下载、浏览器语音识别。</li>
-      </ul>
-      <label class="check" style="margin-top:14px"><input type="checkbox" id="w-privacy" /> 我已了解</label>
-    </div>
-
-    <div class="row" style="justify-content:flex-end;padding-bottom:16px">
-      <button class="btn ghost" id="w-skip" type="button">稍后配置</button>
-      <button class="btn primary" id="w-finish" type="button">完成</button>
+    <div class="welcome-foot">
+      <label class="check"><input type="checkbox" id="w-privacy" /> 我已知晓：API Key、对话与记忆仅保存在本机，不上传。</label>
+      <div class="row">
+        <button class="btn ghost" id="w-skip" type="button">稍后配置</button>
+        <button class="btn primary" id="w-finish" type="button">完成</button>
+      </div>
     </div>
   `;
 
@@ -184,7 +178,7 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
 
   document.getElementById('w-finish')?.addEventListener('click', async () => {
     if (!$('w-privacy').checked) {
-      toast('请先勾选"我已了解"', 'error');
+      toast('请先勾选「我已知晓」', 'error');
       return;
     }
     const next = readForm();

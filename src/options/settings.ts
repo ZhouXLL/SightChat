@@ -84,32 +84,20 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
   ).join('');
 
   view.innerHTML = `
-    <div class="page-head">
-      <h1>设置</h1>
-    </div>
-
     <div class="grant-bar" id="grant-bar" hidden>
       <span id="grant-text"></span>
       <button class="btn small" id="btn-grant" type="button">授予访问权限</button>
     </div>
 
     <section class="card">
-      <h2>大模型（OpenAI 兼容）</h2>
+      <h2>大模型</h2>
       <label><span class="lbl">服务商模板</span><select id="llm-provider">${llmProviderOptions}</select></label>
-      <label><span class="lbl">接口地址（Base URL）</span><input id="llm-base" type="text" placeholder="https://api.openai.com/v1" value="${esc(config.llm.baseUrl)}" /></label>
       <label><span class="lbl">API Key</span><input id="llm-key" type="password" placeholder="sk-..." value="${esc(config.llm.apiKey)}" autocomplete="off" /></label>
-      <div class="row">
-        <label style="flex:2 1 240px"><span class="lbl">模型名称</span><input id="llm-model" type="text" list="llm-model-list" value="${esc(config.llm.model)}" /></label>
-        <label style="flex:1 1 160px"><span class="lbl">上下文窗口（0 自动）</span><input id="llm-ctx" type="number" min="0" step="1024" value="${config.llm.contextWindow}" /></label>
-      </div>
+      <label><span class="lbl">接口地址（Base URL）</span><input id="llm-base" type="text" placeholder="https://api.openai.com/v1" value="${esc(config.llm.baseUrl)}" /></label>
+      <label><span class="lbl">模型名称</span><input id="llm-model" type="text" list="llm-model-list" value="${esc(config.llm.model)}" /></label>
       <datalist id="llm-model-list"></datalist>
+      <p class="hint cap" id="llm-cap"></p>
       <div class="mismatch" id="llm-mismatch" hidden></div>
-      <div class="row">
-        <label style="flex:1 1 110px"><span class="lbl">temperature</span><input id="llm-temp" type="number" step="0.1" min="0" max="2" value="${config.llm.temperature}" /></label>
-        <label style="flex:1 1 110px"><span class="lbl">max_tokens（0 不传）</span><input id="llm-max" type="number" step="256" min="0" value="${config.llm.maxTokens}" /></label>
-        <label style="flex:2 1 240px;align-self:flex-end"><span class="lbl">模型能力</span><div class="hint" id="llm-cap" style="padding-bottom:9px"></div></label>
-      </div>
-      <label><span class="lbl">系统提示词</span><textarea id="sys-prompt" rows="4">${esc(config.systemPrompt)}</textarea></label>
       <div class="row">
         <button class="btn" id="btn-test-llm" type="button">测试连接</button>
         <span class="hint" id="llm-result"></span>
@@ -124,7 +112,6 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
       </div>
       <div id="emb-local-box">
         <label><span class="lbl">本地模型</span><select id="emb-local-model">${localModelOptions}</select></label>
-        <label><span class="lbl">模型镜像（可选）</span><input id="emb-mirror" type="text" placeholder="https://hf-mirror.com" value="${esc(config.embedding.localMirror)}" /></label>
       </div>
       <div id="emb-api-box">
         <label><span class="lbl">接口地址</span><input id="emb-base" type="text" placeholder="https://api.openai.com/v1" value="${esc(config.embedding.baseUrl)}" /></label>
@@ -138,30 +125,39 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
     </section>
 
     <section class="card">
-      <h2>记忆与交互</h2>
-      <div class="grid-2" style="gap:0 24px">
-        <div>
-          <label class="check"><input type="checkbox" id="ui-auto" ${config.ui.autoExtract ? 'checked' : ''} /> 自动抽取长期记忆</label>
-          <label class="check"><input type="checkbox" id="ui-summary" ${config.ui.summaryEnabled ? 'checked' : ''} /> 自动生成会话摘要</label>
-          <label class="check"><input type="checkbox" id="ui-autopopup" ${config.ui.autoPopup ? 'checked' : ''} /> 划词后自动弹出面板</label>
-          <label class="check"><input type="checkbox" id="ui-speech" ${config.ui.speechEnabled ? 'checked' : ''} /> 启用语音输入</label>
-          <label class="check"><input type="checkbox" id="ui-url" ${config.ui.includePageUrl ? 'checked' : ''} /> 记录页面 URL 与标题</label>
-        </div>
-        <div>
-          <label><span class="lbl">抽取频率（每 N 轮）</span><input id="ui-every" type="number" min="1" max="20" value="${config.ui.extractEveryN}" /></label>
-          <label><span class="lbl">语音识别语言</span><input id="ui-speech-lang" type="text" value="${esc(config.ui.speechLang)}" /></label>
-        </div>
+      <h2>交互</h2>
+      <div class="grid-2 checks">
+        <label class="check"><input type="checkbox" id="ui-auto" ${config.ui.autoExtract ? 'checked' : ''} /> 自动抽取长期记忆</label>
+        <label class="check"><input type="checkbox" id="ui-summary" ${config.ui.summaryEnabled ? 'checked' : ''} /> 自动生成会话摘要</label>
+        <label class="check"><input type="checkbox" id="ui-autopopup" ${config.ui.autoPopup ? 'checked' : ''} /> 划词后自动弹出面板</label>
+        <label class="check"><input type="checkbox" id="ui-speech" ${config.ui.speechEnabled ? 'checked' : ''} /> 启用语音输入</label>
+        <label class="check"><input type="checkbox" id="ui-url" ${config.ui.includePageUrl ? 'checked' : ''} /> 记录页面 URL 与标题</label>
       </div>
     </section>
 
+    <details class="card adv">
+      <summary>高级选项</summary>
+      <div class="adv-body">
+        <div class="row">
+          <label style="flex:1 1 120px"><span class="lbl">temperature</span><input id="llm-temp" type="number" step="0.1" min="0" max="2" value="${config.llm.temperature}" /></label>
+          <label style="flex:1 1 120px"><span class="lbl">max_tokens（0 不传）</span><input id="llm-max" type="number" step="256" min="0" value="${config.llm.maxTokens}" /></label>
+          <label style="flex:1 1 140px"><span class="lbl">上下文窗口（0 自动）</span><input id="llm-ctx" type="number" min="0" step="1024" value="${config.llm.contextWindow}" /></label>
+        </div>
+        <label><span class="lbl">系统提示词</span><textarea id="sys-prompt" rows="3">${esc(config.systemPrompt)}</textarea></label>
+        <div class="row">
+          <label style="flex:2 1 220px"><span class="lbl">本地模型镜像（可选）</span><input id="emb-mirror" type="text" placeholder="https://hf-mirror.com" value="${esc(config.embedding.localMirror)}" /></label>
+          <label style="flex:1 1 120px"><span class="lbl">抽取频率（每 N 轮）</span><input id="ui-every" type="number" min="1" max="20" value="${config.ui.extractEveryN}" /></label>
+          <label style="flex:1 1 120px"><span class="lbl">语音识别语言</span><input id="ui-speech-lang" type="text" value="${esc(config.ui.speechLang)}" /></label>
+        </div>
+      </div>
+    </details>
+
     <section class="card">
       <h2>数据</h2>
-      <div class="row" style="margin-bottom:10px">
-        <button class="btn" id="btn-reembed" type="button">重建记忆向量</button>
-        <span class="hint" id="reembed-result"></span>
-      </div>
       <div class="row">
+        <button class="btn" id="btn-reembed" type="button">重建记忆向量</button>
         <button class="btn danger" id="btn-reset" type="button">重置全部数据</button>
+        <span class="hint" id="reembed-result"></span>
       </div>
     </section>
 

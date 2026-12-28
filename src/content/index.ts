@@ -102,17 +102,22 @@ const ICON_SEND =
 // ink gradient, so the letter stays legible on both light and dark pages.
 const BALL_S_PATH =
   'M16.3 7.2 C15.0 4.8 10.7 4.2 8.2 6.2 C5.7 8.2 6.3 11.5 9.3 12.7 L14.3 14.7 C17.3 15.9 17.9 19.3 15.4 21.2 C12.9 23.1 8.6 22.6 7.3 20.2';
-const BALL_S_MARK =
-  '<svg viewBox="0 0 24 24" width="42" height="42" fill="none" aria-hidden="true">' +
-  '<defs><linearGradient id="sc-s-ink" x1="5" y1="3" x2="19" y2="21" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#34343a"/><stop offset="1" stop-color="#070709"/></linearGradient></defs>' +
-  '<g transform="translate(12 12) rotate(-4) skewX(-12) translate(-12 -12) translate(0.35 -1.35)">' +
-  `<path d="${BALL_S_PATH}" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>` +
-  `<path d="${BALL_S_PATH}" stroke="url(#sc-s-ink)" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round"/>` +
-  '</g></svg>';
+function sMarkSvg(size: number, gradId: string): string {
+  return (
+    `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" aria-hidden="true">` +
+    `<defs><linearGradient id="${gradId}" x1="5" y1="3" x2="19" y2="21" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#34343a"/><stop offset="1" stop-color="#070709"/></linearGradient></defs>` +
+    '<g transform="translate(12 12) rotate(-4) skewX(-12) translate(-12 -12) translate(0.35 -1.35)">' +
+    `<path d="${BALL_S_PATH}" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>` +
+    `<path d="${BALL_S_PATH}" stroke="url(#${gradId})" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round"/>` +
+    '</g></svg>'
+  );
+}
+const BALL_S_MARK = sMarkSvg(42, 'sc-s-ink');
+const PANEL_S_MARK = sMarkSvg(23, 'sc-s-ink-panel');
 
 const PANEL_HTML = `
   <div class="sc-root">
-    <div class="sc-ball" data-act="ball" role="button" tabindex="0" title="打开 SightChat" aria-label="打开 SightChat">
+    <div class="sc-ball" data-act="ball" role="group" tabindex="0" title="SightChat：悬停展开工具，按住拖动可移动位置" aria-label="SightChat 悬浮按钮：悬停或聚焦展开工具，按住拖动可移动位置">
       <span class="sc-ball-body"></span>
       <span class="sc-ball-icon">${BALL_S_MARK}</span>
       <div class="sc-ball-tools sc-ball-tools-top">
@@ -128,7 +133,7 @@ const PANEL_HTML = `
     <section class="sc-panel" hidden>
       <header class="sc-head">
         <div class="sc-brand">
-          <span class="sc-logo"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v4M12 16v4M4 12h4M16 12h4M6.3 6.3l2.8 2.8M14.9 14.9l2.8 2.8M17.7 6.3l-2.8 2.8M9.1 14.9l-2.8 2.8"/></svg></span>
+          <span class="sc-logo">${PANEL_S_MARK}</span>
           <span>SightChat</span>
         </div>
         <div class="sc-head-actions">
@@ -290,8 +295,6 @@ function boot(): void {
     dragging: false,
   };
   let dragStart: { id: number; px: number; py: number; bx: number; by: number; moved: boolean } | null = null;
-  /** Timestamp of the last finished drag; the click right after it must not toggle the panel. */
-  let dragEndedAt = 0;
 
   function clampNum(v: number, min: number, max: number): number {
     return Math.min(Math.max(v, min), Math.max(min, max));
@@ -585,7 +588,6 @@ function boot(): void {
     saveBall();
     panelX = null; // re-anchor the panel beside the orb's new position
     positionPanel();
-    dragEndedAt = Date.now();
   }
 
   ui.ball.addEventListener('pointerup', endDrag);
@@ -608,15 +610,6 @@ function boot(): void {
     ball.focus = false;
     updatePeek();
   });
-  ui.ball.addEventListener('keydown', (e) => {
-    if (e.target !== ui.ball) return;
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    e.preventDefault();
-    if (Date.now() - dragEndedAt < 350) return;
-    if (state.open) requestClose();
-    else void openPanel();
-  });
-
   window.addEventListener('resize', () => {
     const vw = window.innerWidth;
     const x = ball.dock === 'left' ? 0 : ball.dock === 'right' ? vw - BALL_SIZE : ball.x;
@@ -1349,18 +1342,7 @@ function boot(): void {
     const act = target.dataset.act;
     switch (act) {
       case 'ball':
-        if (Date.now() - dragEndedAt < 350) break;
-        // While the capsule is stretched only its centre icon toggles the panel;
-        // the surrounding glass is just a surface to grab and drag.
-        if (
-          ui.ball.classList.contains('sc-expanded') &&
-          !(e.target instanceof Element && e.target.closest('.sc-ball-icon'))
-        ) {
-          break;
-        }
-        // Click toggles the panel; press-and-drag moves the orb.
-        if (state.open) requestClose();
-        else void openPanel();
+        // The S is a hover trigger and drag handle only; clicking it never opens the panel.
         break;
       case 'close':
         requestClose();

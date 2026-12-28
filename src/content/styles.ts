@@ -37,7 +37,7 @@ export const PANEL_CSS = `
 
 .sc-ball-icon {
   position: absolute; left: 0; top: 0; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
-  color: #fff; cursor: pointer; filter: drop-shadow(0 5px 11px rgba(0, 0, 0, .4));
+  color: #fff; cursor: grab; filter: drop-shadow(0 5px 11px rgba(0, 0, 0, .4));
 }
 .sc-ball-icon svg { display: block; }
 .sc-ball.sc-off .sc-ball-icon { opacity: .6; filter: grayscale(.85) drop-shadow(0 4px 10px rgba(0, 0, 0, .28)); }
@@ -89,8 +89,8 @@ export const PANEL_CSS = `
 .sc-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 10px 16px; background: #fff; flex: none; }
 .sc-brand { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 14px; letter-spacing: -.15px; color: #0d0d0d; }
 .sc-logo {
-  width: 24px; height: 24px; border-radius: 8px; background: #0d0d0d; color: #fff;
-  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, .2));
 }
 .sc-head-actions { display: flex; align-items: center; gap: 2px; }
 .sc-head-actions button {
