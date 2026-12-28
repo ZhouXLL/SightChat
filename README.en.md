@@ -1,6 +1,6 @@
 # SightChat
 
-> **What you see is what you ask** — select-to-chat AI assistant · page summaries · video caption summaries · local long-term memory · image & voice input · works with cloud and local models.
+> **What you see is what you ask** — select-to-chat AI assistant · page summaries · video caption summaries · chat export to Markdown · local long-term memory · image & voice input · works with cloud and local models.
 
 SightChat is a Manifest V3 browser extension built on one idea: **what you see is what you ask**. Select text on any webpage, ask questions, and chat. You supply your own LLM / Embedding keys. There is **no server**: conversations, long-term memories, vectors and the user profile all live in your browser's local storage.
 
@@ -86,7 +86,7 @@ SightChat is a Manifest V3 browser extension built on one idea: **what you see i
 **From source**
 
 ```bash
-git clone https://github.com/<your-name>/SightChat.git
+git clone https://github.com/ZhouXLL/SightChat.git
 cd SightChat
 npm install
 npm run build      # outputs to dist/
