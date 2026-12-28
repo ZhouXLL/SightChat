@@ -6,6 +6,54 @@ SightChat 是一款基于 Manifest V3 的浏览器扩展：在任意网页划词
 
 [English README](./README.en.md)
 
+## 界面预览
+
+<p align="center">
+  <img src="docs/images/hero.png" width="900" alt="划词即问：在网页上选中一段文字后，右上角自动弹出对话面板，输入框带入选区并已填入问题">
+</p>
+<p align="center"><sub>划词即问 —— 选中网页文字，面板自动弹出，选区带进输入框</sub></p>
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/chat.png" width="280" alt="流式对话与 Markdown 渲染"><br>
+      <b>流式对话与 Markdown</b><br>
+      <sub>围绕选中片段追问，回答按 Markdown 实时渲染</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/page-summary.png" width="280" alt="整页速读结果"><br>
+      <b>整页速读</b><br>
+      <sub>一键概括当前网页：一句话概括 + 核心要点 + 关键细节</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/images/conv-menu.png" width="350" alt="自绘的会话切换下拉菜单"><br>
+      <b>多会话隔离与切换</b><br>
+      <sub>每个会话拥有独立的消息、摘要与长期记忆</sub>
+    </td>
+    <td align="center">
+      <img src="docs/images/orb-tools.png" width="245" alt="悬浮球悬停展开整页速读、视频总结、设置三个快捷按钮"><br>
+      <b>悬浮球快捷工具</b><br>
+      <sub>球体可拖动；悬停展开整页速读、视频总结与设置</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/images/welcome.png" width="390" alt="首次安装的引导页：选择服务商模板并填写 API Key"><br>
+      <b>两步引导</b><br>
+      <sub>选模板、填 Key、测试连接，再确认记忆向量即可完成</sub>
+    </td>
+    <td align="center">
+      <img src="docs/images/settings.png" width="290" alt="设置页：大模型、高级选项、Embedding 与交互开关"><br>
+      <b>设置页</b><br>
+      <sub>大模型与高级选项、Embedding、交互开关集中管理</sub>
+    </td>
+  </tr>
+</table>
+
+<sub>截图中的示例文章与对话内容仅用于演示。</sub>
+
 ## 功能特性
 
 - **划词即问**：鼠标左键划选网页文本，自动带入对话上下文（输入框 / 文本域内不误触发）。
@@ -18,7 +66,7 @@ SightChat 是一款基于 Manifest V3 的浏览器扩展：在任意网页划词
 - **整页速读**：悬停悬浮球，点击上方快捷键即可概括当前网页正文，长文自动分块整理为「一句话概括 + 核心要点 + 关键细节」。
 - **视频字幕总结**：悬停悬浮球，点击上方快捷键即可读取 YouTube / B 站（CC 与 AI 字幕，需登录 B 站）/ TED 演讲（自动从 hls.ted.com 拉取中英文字幕轨，中文优先）/ 带字幕网页视频的完整字幕，输出带时间戳的章节概览，点击时间点直接跳转播放（无字幕会明确提示，不录音上传；B 站字幕带一致性校验，遇到接口返回错视频字幕会取消并提示重试）。
 - **导出**：让模型把当前会话整理成一份结构化 Markdown 文档（概要、结论与步骤）后下载。
-- **零配置可用**：内置常见服务商模板，3 步完成配置；本地 Embedding 模型（transformers.js）在浏览器内运行，无需额外 Key。
+- **两步完成配置**：内置常见服务商模板（OpenAI / DeepSeek / Kimi / Ollama 本地 / 其他自定义 API），引导页从连接大模型到确认记忆向量两步即可开用；本地 Embedding 模型（transformers.js）在浏览器内运行，无需额外 Key。
 
 ## 安装
 
@@ -40,11 +88,12 @@ npm run build        # 产物在 dist/
 
 然后在 `chrome://extensions` →「加载已解压的扩展程序」选择 `dist/` 目录。
 
-## 快速开始（3 步）
+## 快速开始（2 步）
 
-1. 首次安装会自动打开**引导页**（也可以在设置页的「引导」重新进入）：选择服务商模板（OpenAI / DeepSeek / 硅基流动 / 智谱 GLM / Kimi / Ollama 本地 / 自定义），粘贴你的 API Key，点「测试连接」。
-2. **Embedding**：默认使用本地轻量模型（首次使用自动下载约 23MB，无需 Key）；也可以改成自己的 Embedding API。
-3. 勾选隐私说明，点击「完成并开始使用」。
+1. 首次安装会自动打开**引导页**（也可以从页面顶部切换栏的「引导」重新进入）：选择服务商模板（OpenAI / DeepSeek / Kimi（Moonshot）/ Ollama（本地）/ 其他模型），粘贴你的 API Key（本地模型可留空），点「测试连接」。
+2. **Embedding（记忆向量）**：默认使用本地轻量模型（首次使用自动下载约 23MB，无需 Key）；也可以改成自己的 Embedding API。
+
+确认无误后点「完成」（之后也可以在引导页点「稍后配置」跳过），开始使用。
 
 之后在任意 http/https 网页右侧会出现悬浮球：**用鼠标选中一段文字，对话面板会自动弹出并带入选区**；点击悬浮球可随时打开或收起面板，按住悬浮球可拖到任意位置（拖到左右边缘会自动贴边，鼠标移开后只露出半截，悬停或聚焦时完全展开）。**把鼠标停在悬浮球上或键盘聚焦它时，球体会伸长成胶囊，上方出现「整页速读」「视频总结」、下方出现「设置」三个快捷按钮**，移开鼠标即随球收起。面板底部有「划词自动弹出」开关（也可在设置页调整）。
 
@@ -142,6 +191,7 @@ src/
   shared/       类型、协议、URL 规范化、token 估算、Markdown 安全渲染
 tests/          单元测试（vitest）
 scripts/        构建、打包、图标生成脚本
+docs/           设计说明（SPEC.md）与界面截图（images/）
 ```
 
 ## 贡献

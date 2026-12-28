@@ -6,6 +6,54 @@ SightChat is a Manifest V3 browser extension: select text on any webpage, ask qu
 
 [中文 README](./README.md)
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/images/hero.png" width="900" alt="Select-to-ask: selecting a paragraph on a web page pops the panel open with the selection attached">
+</p>
+<p align="center"><sub>Select-to-ask — select text on any page, the panel pops up with the selection attached</sub></p>
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/chat.png" width="280" alt="Streaming chat with Markdown rendering"><br>
+      <b>Streaming chat + Markdown</b><br>
+      <sub>Ask a follow-up about the selection; answers render as Markdown</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/page-summary.png" width="280" alt="Page summary result"><br>
+      <b>One-click page summary</b><br>
+      <sub>TL;DR + key points + notable details for the current page</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/images/conv-menu.png" width="350" alt="Custom conversation dropdown menu"><br>
+      <b>Isolated conversations</b><br>
+      <sub>Every session keeps its own messages, summary and long-term memory</sub>
+    </td>
+    <td align="center">
+      <img src="docs/images/orb-tools.png" width="245" alt="Hovering the orb expands page summary, video summary and settings buttons"><br>
+      <b>Orb quick actions</b><br>
+      <sub>Drag the orb anywhere; hover to reveal page summary, video summary and settings</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/images/welcome.png" width="390" alt="Welcome page: pick a provider template and paste an API key"><br>
+      <b>Two-step setup</b><br>
+      <sub>Pick a template, paste a key, test the connection, then confirm embeddings</sub>
+    </td>
+    <td align="center">
+      <img src="docs/images/settings.png" width="290" alt="Settings page: LLM, advanced options, embedding and interaction switches"><br>
+      <b>Settings</b><br>
+      <sub>LLM and advanced options, embeddings and interaction switches in one place</sub>
+    </td>
+  </tr>
+</table>
+
+<sub>The demo article and chat content in the screenshots are for illustration only.</sub>
+
 ## Features
 
 - **Select-to-ask**: left-click select any text on a page and it is attached as context (never triggers inside inputs / textareas / contenteditable).
@@ -18,7 +66,7 @@ SightChat is a Manifest V3 browser extension: select text on any webpage, ask qu
 - **One-click page summary**: hover the floating orb and click the top quick-action button to distill the current article into a TL;DR, key points and notable details, with automatic chunking for long pages.
 - **Video caption summary**: hover the floating orb and click the top quick-action button to read YouTube / Bilibili (CC and AI captions; Bilibili requires a signed-in session) / TED talks (subtitle tracks are fetched from hls.ted.com, Chinese preferred) / WebVTT captions and produce timestamped chapters you can click to seek directly (no captions = clear notice, no audio upload; Bilibili captions are checked against the video and a mismatched subtitle is rejected with a retry hint).
 - **Export**: asks the model to turn the current chat into a structured Markdown document (summary, conclusions, steps) and downloads it.
-- **Works in 3 steps**: built-in provider templates; local embedding model (transformers.js) runs inside the browser with no extra key.
+- **Two-step setup**: built-in provider templates (OpenAI / DeepSeek / Kimi / Ollama local / custom API); the welcome page walks from connecting the LLM to confirming memory embeddings in two steps; the local embedding model (transformers.js) runs inside the browser with no extra key.
 
 ## Install
 
@@ -41,9 +89,10 @@ Load `dist/` as an unpacked extension.
 
 ## Quick start
 
-1. The welcome page opens on first install: pick a provider template (OpenAI / DeepSeek / SiliconFlow / Zhipu GLM / Kimi / Ollama / custom), paste your API key, click **Test connection**.
+1. The welcome page opens on first install (you can also reopen it from the **Guide** tab in the top bar): pick a provider template (OpenAI / DeepSeek / Kimi (Moonshot) / Ollama (local) / Other), paste your API key (not needed for local models) and click **Test connection**.
 2. **Embedding**: keep the default local model (downloads ~23 MB once, no key needed) or switch to your own Embedding API.
-3. Accept the privacy note and click **Finish**.
+
+Click **Finish** (or **Set up later** to skip) and start using SightChat.
 
 A floating orb appears on the right edge of web pages: **select any text with the mouse and the chat panel pops up automatically with the selection attached**. Click the orb to open or collapse the panel at any time; press and drag it to move it anywhere (dropping it at the left/right edge docks it, and it half-hides once the pointer leaves). **Hover or keyboard-focus the orb and it stretches into a capsule with quick-action buttons — page summary and video summary above, Settings below** — which disappear again as soon as the pointer leaves. The "auto popup on selection" switch in the panel footer (or in Settings) turns the auto popup off.
 
