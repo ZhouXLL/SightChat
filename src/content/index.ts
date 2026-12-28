@@ -73,6 +73,8 @@ interface Ui {
   autoPopup: HTMLInputElement;
   resizeZones: HTMLElement[];
   toast: HTMLElement;
+  lightbox: HTMLElement;
+  lightboxImg: HTMLImageElement;
 }
 
 const state = {
@@ -117,7 +119,7 @@ const PANEL_S_MARK = sMarkSvg(23, 'sc-s-ink-panel');
 
 const PANEL_HTML = `
   <div class="sc-root">
-    <div class="sc-ball" data-act="ball" role="group" tabindex="0" title="SightChat：悬停展开工具，按住拖动可移动位置" aria-label="SightChat 悬浮按钮：悬停或聚焦展开工具，按住拖动可移动位置">
+    <div class="sc-ball" data-act="ball" role="button" tabindex="0" title="SightChat：点击打开对话，悬停展开工具，按住拖动可移动位置" aria-label="SightChat 悬浮按钮：点击打开或收起对话，悬停或聚焦展开工具，按住拖动可移动位置">
       <span class="sc-ball-body"></span>
       <span class="sc-ball-icon">${BALL_S_MARK}</span>
       <div class="sc-ball-tools sc-ball-tools-top">
@@ -188,6 +190,11 @@ const PANEL_HTML = `
       <div class="sc-rz sc-rz-se" data-rz="se"></div>
     </section>
 
+    <div class="sc-lightbox" data-act="close-lightbox" hidden>
+      <img class="sc-lightbox-img" alt="图片预览" />
+      <button type="button" class="sc-lightbox-close" data-act="close-lightbox" title="关闭预览" aria-label="关闭预览">✕</button>
+    </div>
+
     <div class="sc-toast" hidden></div>
   </div>
 `;
@@ -236,7 +243,32 @@ function boot(): void {
     autoPopup: q<HTMLInputElement>('.sc-auto-popup'),
     resizeZones: Array.from(shadow.querySelectorAll<HTMLElement>('.sc-rz')),
     toast: q<HTMLElement>('.sc-toast'),
+    lightbox: q<HTMLElement>('.sc-lightbox'),
+    lightboxImg: q<HTMLImageElement>('.sc-lightbox-img'),
   };
+
+  function closeLightbox(): void {
+    if (ui.lightbox.hidden) return;
+    ui.lightbox.hidden = true;
+    ui.lightboxImg.removeAttribute('src');
+  }
+
+  function openLightbox(src: string): void {
+    if (!src) return;
+    ui.lightboxImg.src = src;
+    ui.lightbox.hidden = false;
+  }
+
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'Escape' || ui.lightbox.hidden) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeLightbox();
+    },
+    true,
+  );
 
   const speech = new SpeechInput();
   let speechBase = '';
@@ -295,6 +327,7 @@ function boot(): void {
     dragging: false,
   };
   let dragStart: { id: number; px: number; py: number; bx: number; by: number; moved: boolean } | null = null;
+  let dragEndedAt = 0;
 
   function clampNum(v: number, min: number, max: number): number {
     return Math.min(Math.max(v, min), Math.max(min, max));
@@ -581,6 +614,7 @@ function boot(): void {
       /* ignore */
     }
     if (!moved) return;
+    dragEndedAt = Date.now();
     ball.dragging = false;
     ui.ball.classList.remove('sc-dragging');
     updateDock();
@@ -592,6 +626,13 @@ function boot(): void {
 
   ui.ball.addEventListener('pointerup', endDrag);
   ui.ball.addEventListener('pointercancel', endDrag);
+  ui.ball.addEventListener('keydown', (e) => {
+    if (e.target !== ui.ball) return;
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    if (state.open) requestClose();
+    else void openPanel();
+  });
   ui.ball.addEventListener('pointerenter', () => {
     ball.hover = true;
     updatePeek();
@@ -723,7 +764,7 @@ function boot(): void {
       ? `<div class="sc-attn">引用选区：${escapeHtml(selection.replace(/\s+/g, ' ').slice(0, 80))}${selection.length > 80 ? '…' : ''}</div>`
       : '';
     const imgs = imageUrls.length
-      ? `<div class="sc-imgs">${imageUrls.map((u) => `<img class="sc-img" src="${escapeHtml(u)}" alt="图片" />`).join('')}</div>`
+      ? `<div class="sc-imgs">${imageUrls.map((u) => `<img class="sc-img" src="${escapeHtml(u)}" alt="图片" title="点击放大" data-act="preview-image" />`).join('')}</div>`
       : '';
     return `<div class="sc-msg sc-user">${sel}<div class="sc-msg-txt">${escapeHtml(text)}</div>${imgs}</div>`;
   }
@@ -829,7 +870,7 @@ function boot(): void {
     }
     state.images.forEach((img, i) => {
       parts.push(
-        `<span class="sc-chip sc-img-chip"><img src="${escapeHtml(img.dataUrl)}" alt="待发送图片" /><button type="button" data-act="remove-image" data-index="${i}" title="移除图片">×</button></span>`,
+        `<span class="sc-chip sc-img-chip"><img src="${escapeHtml(img.dataUrl)}" alt="待发送图片" title="点击放大" data-act="preview-image" /><button type="button" data-act="remove-image" data-index="${i}" title="移除图片">×</button></span>`,
       );
     });
     ui.chips.innerHTML = parts.join('');
@@ -1342,7 +1383,19 @@ function boot(): void {
     const act = target.dataset.act;
     switch (act) {
       case 'ball':
-        // The S is a hover trigger and drag handle only; clicking it never opens the panel.
+        // A drag that just ended also emits a click; ignore that one.
+        if (Date.now() - dragEndedAt < 350) break;
+        // Click toggles the panel; press-and-drag moves the orb.
+        if (state.open) requestClose();
+        else void openPanel();
+        break;
+      case 'preview-image': {
+        const img = target as HTMLImageElement;
+        openLightbox(img.currentSrc || img.src);
+        break;
+      }
+      case 'close-lightbox':
+        closeLightbox();
         break;
       case 'close':
         requestClose();

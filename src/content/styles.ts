@@ -37,7 +37,7 @@ export const PANEL_CSS = `
 
 .sc-ball-icon {
   position: absolute; left: 0; top: 0; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
-  color: #fff; cursor: grab; filter: drop-shadow(0 5px 11px rgba(0, 0, 0, .4));
+  color: #fff; cursor: pointer; filter: drop-shadow(0 5px 11px rgba(0, 0, 0, .4));
 }
 .sc-ball-icon svg { display: block; }
 .sc-ball.sc-off .sc-ball-icon { opacity: .6; filter: grayscale(.85) drop-shadow(0 4px 10px rgba(0, 0, 0, .28)); }
@@ -141,7 +141,8 @@ export const PANEL_CSS = `
 .sc-user .sc-msg-txt { white-space: pre-wrap; }
 .sc-attn { font-size: 12px; color: #737373; margin-bottom: 6px; border-left: 2px solid #d4d4d4; padding-left: 8px; }
 .sc-imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.sc-img { max-width: 120px; max-height: 120px; border-radius: 10px; display: block; }
+.sc-img { max-width: 120px; max-height: 120px; border-radius: 10px; display: block; cursor: zoom-in; transition: opacity .15s ease; }
+.sc-img:hover { opacity: .88; }
 .sc-empty { color: #8f8f8f; text-align: center; font-size: 14px; padding: 36px 8px; }
 
 .sc-md { overflow-wrap: anywhere; font-size: 14px; line-height: 1.7; }
@@ -197,7 +198,8 @@ export const PANEL_CSS = `
 .sc-chip button { border: none; background: transparent; color: #8a8a8a; padding: 0 3px; font-size: 14px; line-height: 1; border-radius: 50%; }
 .sc-chip button:hover { color: #0d0d0d; }
 .sc-chip.sc-img-chip { background: transparent; padding: 0; position: relative; }
-.sc-chip.sc-img-chip img { width: 46px; height: 46px; object-fit: cover; border-radius: 10px; display: block; border: 1px solid #e5e5e5; }
+.sc-chip.sc-img-chip img { width: 46px; height: 46px; object-fit: cover; border-radius: 10px; display: block; border: 1px solid #e5e5e5; cursor: zoom-in; transition: border-color .15s ease, transform .15s ease; }
+.sc-chip.sc-img-chip img:hover { border-color: #a3a3a3; transform: scale(1.04); }
 .sc-chip.sc-img-chip button { position: absolute; top: -6px; right: -6px; width: 17px; height: 17px; border-radius: 50%; background: #0d0d0d; color: #fff; font-size: 10px; display: flex; align-items: center; justify-content: center; padding: 0; }
 .sc-box { border: 1px solid #e5e5e5; border-radius: 22px; padding: 10px 10px 8px 14px; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .03); transition: border-color .15s ease, box-shadow .15s ease; }
 .sc-box:focus-within { border-color: #d4d4d4; box-shadow: 0 2px 12px rgba(0, 0, 0, .06); }
@@ -236,6 +238,27 @@ export const PANEL_CSS = `
 .sc-rz-sw { bottom: 0; left: 0; cursor: nesw-resize; }
 .sc-rz-se { bottom: 0; right: 0; cursor: nwse-resize; }
 .sc-rz:hover { background: rgba(13, 13, 13, .07); }
+
+/* image lightbox */
+.sc-lightbox {
+  pointer-events: auto; position: fixed; inset: 0; z-index: 30;
+  display: flex; align-items: center; justify-content: center;
+  padding: 32px; background: rgba(10, 10, 12, .84);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  cursor: zoom-out;
+}
+.sc-lightbox-img {
+  max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain;
+  border-radius: 12px; background: #fff; display: block;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .5);
+}
+.sc-lightbox-close {
+  position: absolute; top: 16px; right: 16px; width: 34px; height: 34px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: none; border-radius: 50%; background: rgba(255, 255, 255, .16); color: #fff; font-size: 15px;
+  transition: background .15s ease;
+}
+.sc-lightbox-close:hover { background: rgba(255, 255, 255, .3); }
 
 /* toast */
 .sc-toast { pointer-events: none; position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); background: rgba(13, 13, 13, .92); color: #fff; font-size: 12px; border-radius: 999px; padding: 8px 16px; z-index: 20; max-width: 80vw; box-shadow: 0 6px 20px rgba(0, 0, 0, .22); }

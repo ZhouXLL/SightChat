@@ -1,17 +1,30 @@
 import { PROVIDER_TEMPLATES, lookupModel } from '../shared/models';
 import type { AppConfig, EmbeddingProviderKind } from '../shared/types';
+import { originOf } from '../shared/url';
 import { loadConfig, saveConfig } from '../storage/config';
 import { callRpc, esc, toast } from './dom';
 import { LOCAL_MODELS, requestOrigins } from './settings';
 
+/** Mainstream providers offered on the welcome page; anything else is "其他模型". */
+const GUIDE_PROVIDERS = ['openai', 'deepseek', 'moonshot', 'ollama', 'custom'];
+
 export async function renderWelcome(view: HTMLElement): Promise<void> {
   const config = await loadConfig();
-  let providerId = 'deepseek';
+  const savedBase = config.llm.baseUrl.trim();
+  const savedTpl = savedBase
+    ? PROVIDER_TEMPLATES.find((p) => p.id !== 'custom' && originOf(p.baseUrl) === originOf(savedBase))
+    : undefined;
+  let providerId = !savedBase
+    ? 'deepseek'
+    : savedTpl && GUIDE_PROVIDERS.includes(savedTpl.id)
+      ? savedTpl.id
+      : 'custom';
 
-  const chips = PROVIDER_TEMPLATES.filter((p) => p.id !== 'custom')
+  const chips = GUIDE_PROVIDERS.map((id) => PROVIDER_TEMPLATES.find((p) => p.id === id))
+    .filter((p): p is (typeof PROVIDER_TEMPLATES)[number] => Boolean(p))
     .map(
       (p) =>
-        `<button type="button" class="chip${p.id === providerId ? ' active' : ''}" data-id="${esc(p.id)}">${esc(p.label)}</button>`,
+        `<button type="button" class="chip${p.id === providerId ? ' active' : ''}" data-id="${esc(p.id)}">${esc(p.id === 'custom' ? '其他模型' : p.label)}</button>`,
     )
     .join('');
 
@@ -29,7 +42,7 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
       <h2><span class="num">1</span> 连接大模型</h2>
       <div class="chips" id="w-providers">${chips}</div>
       <label><span class="lbl">API Key</span><input id="w-key" type="password" placeholder="sk-..." value="${esc(config.llm.apiKey)}" autocomplete="off" /></label>
-      <label><span class="lbl">接口地址（Base URL）</span><input id="w-base" type="text" value="${esc(config.llm.baseUrl || 'https://api.deepseek.com/v1')}" /></label>
+      <label><span class="lbl">接口地址（Base URL）</span><input id="w-base" type="text" placeholder="https://api.openai.com/v1" value="${esc(config.llm.baseUrl || 'https://api.deepseek.com/v1')}" /></label>
       <div class="row">
         <label style="flex:2 1 240px"><span class="lbl">模型名称</span><input id="w-model" type="text" value="${esc(config.llm.model || 'deepseek-chat')}" /></label>
         <label style="flex:0 0 auto;align-self:end;margin-bottom:10px"><button class="btn" id="w-test-llm" type="button">测试连接</button></label>
@@ -68,13 +81,17 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
 
   const $ = (id: string) => document.getElementById(id) as HTMLInputElement;
 
+  function setActiveChip(id: string): void {
+    document
+      .querySelectorAll('#w-providers .chip')
+      .forEach((c) => c.classList.toggle('active', (c as HTMLElement).dataset.id === id));
+  }
+
   function applyProvider(id: string): void {
     const tpl = PROVIDER_TEMPLATES.find((p) => p.id === id);
     if (!tpl) return;
     providerId = id;
-    document
-      .querySelectorAll('#w-providers .chip')
-      .forEach((c) => c.classList.toggle('active', (c as HTMLElement).dataset.id === id));
+    setActiveChip(id);
     $('w-base').value = tpl.baseUrl;
     $('w-model').value = tpl.defaultModel;
     $('w-key').placeholder = tpl.needsKey ? 'sk-...' : '无需密钥，可留空';
@@ -87,7 +104,8 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
     const tpl = PROVIDER_TEMPLATES.find(
       (t) => t.id !== 'custom' && (t.defaultModel === typed || t.models.includes(typed)),
     );
-    if (tpl && tpl.id !== providerId) {
+    // Leave a manually entered endpoint alone while "其他模型" is selected.
+    if (tpl && tpl.id !== providerId && !(providerId === 'custom' && $('w-base').value.trim())) {
       applyProvider(tpl.id);
       $('w-model').value = typed;
     }
@@ -192,6 +210,13 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
     location.hash = '#/settings';
   });
 
-  applyProvider(providerId);
+  if (savedBase) {
+    // Keep the saved values on screen and just reflect the matching chip.
+    setActiveChip(providerId);
+    const tpl = PROVIDER_TEMPLATES.find((p) => p.id === providerId);
+    if (tpl && !tpl.needsKey) $('w-key').placeholder = '无需密钥，可留空';
+  } else {
+    applyProvider(providerId);
+  }
   toggleEmb();
 }
