@@ -33,25 +33,30 @@ export const PANEL_CSS = `
 
 .sc-ball-body {
   position: absolute; left: 0; top: 0; width: 48px; height: 48px; border-radius: 24px;
-  background: linear-gradient(180deg, #262626 0%, #0d0d0d 60%, #0a0a0a 100%);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, .22), 0 0 0 1px rgba(0, 0, 0, .06), inset 0 1px 0 rgba(255, 255, 255, .1);
+  background: transparent; box-shadow: none;
   transition: top .32s cubic-bezier(.22, 1, .36, 1), height .32s cubic-bezier(.22, 1, .36, 1), box-shadow .24s ease, background .2s ease;
 }
 .sc-ball.sc-dock-left .sc-ball-body { border-radius: 0 24px 24px 0; }
 .sc-ball.sc-dock-right .sc-ball-body { border-radius: 24px 0 0 24px; }
-.sc-ball:hover .sc-ball-body { background: linear-gradient(180deg, #2e2e2e 0%, #141414 60%, #0d0d0d 100%); }
-.sc-ball.sc-off .sc-ball-body { background: linear-gradient(180deg, #a3a3a3 0%, #8e8e8e 100%); box-shadow: 0 4px 14px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .04), inset 0 1px 0 rgba(255, 255, 255, .14); }
+/* At rest only the ink S is visible; the dark capsule appears when hovered / focused. */
 .sc-ball.sc-expanded .sc-ball-body {
   top: -86px; height: 180px;
+  background: linear-gradient(180deg, #262626 0%, #0d0d0d 60%, #0a0a0a 100%);
   box-shadow: 0 18px 44px rgba(0, 0, 0, .32), 0 3px 10px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .08), inset 0 1px 0 rgba(255, 255, 255, .14);
 }
+.sc-ball.sc-expanded:hover .sc-ball-body { background: linear-gradient(180deg, #2e2e2e 0%, #141414 60%, #0d0d0d 100%); }
+.sc-ball.sc-off.sc-expanded .sc-ball-body { background: linear-gradient(180deg, #a3a3a3 0%, #8e8e8e 100%); box-shadow: 0 4px 14px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .04), inset 0 1px 0 rgba(255, 255, 255, .14); }
 /* Near a horizontal edge the capsule opens entirely to the roomier side. */
 .sc-ball.sc-expanded.sc-down .sc-ball-body { top: 0; height: 174px; }
 .sc-ball.sc-expanded.sc-up .sc-ball-body { top: -126px; height: 174px; }
 .sc-ball:focus-visible .sc-ball-body { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #0d0d0d, 0 8px 24px rgba(0, 0, 0, .26); }
 
-.sc-ball-icon { position: absolute; left: 0; top: 0; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; color: #fff; cursor: pointer; }
+.sc-ball-icon {
+  position: absolute; left: 0; top: 0; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
+  color: #fff; cursor: pointer; filter: drop-shadow(0 5px 11px rgba(0, 0, 0, .4));
+}
 .sc-ball-icon svg { display: block; }
+.sc-ball.sc-off .sc-ball-icon { opacity: .6; filter: grayscale(.85) drop-shadow(0 4px 10px rgba(0, 0, 0, .28)); }
 .sc-ball.sc-dragging .sc-ball-icon { cursor: grabbing; }
 
 .sc-ball-tools {

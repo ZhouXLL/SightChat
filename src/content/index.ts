@@ -98,11 +98,23 @@ const ICON_STOP =
 const ICON_SEND =
   '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>';
 
+// Floating button mark: a bold italic "S" with a thin white outline over a dark
+// ink gradient, so the letter stays legible on both light and dark pages.
+const BALL_S_PATH =
+  'M16.3 7.2 C15.0 4.8 10.7 4.2 8.2 6.2 C5.7 8.2 6.3 11.5 9.3 12.7 L14.3 14.7 C17.3 15.9 17.9 19.3 15.4 21.2 C12.9 23.1 8.6 22.6 7.3 20.2';
+const BALL_S_MARK =
+  '<svg viewBox="0 0 24 24" width="42" height="42" fill="none" aria-hidden="true">' +
+  '<defs><linearGradient id="sc-s-ink" x1="5" y1="3" x2="19" y2="21" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#34343a"/><stop offset="1" stop-color="#070709"/></linearGradient></defs>' +
+  '<g transform="translate(12 12) rotate(-4) skewX(-12) translate(-12 -12) translate(0.35 -1.35)">' +
+  `<path d="${BALL_S_PATH}" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>` +
+  `<path d="${BALL_S_PATH}" stroke="url(#sc-s-ink)" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round"/>` +
+  '</g></svg>';
+
 const PANEL_HTML = `
   <div class="sc-root">
     <div class="sc-ball" data-act="ball" role="button" tabindex="0" title="打开 SightChat" aria-label="打开 SightChat">
       <span class="sc-ball-body"></span>
-      <span class="sc-ball-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5H7l-4 3V11.5a8.5 8.5 0 0 1 8.5-8.5h1A8.38 8.38 0 0 1 21 11.5z"/></svg></span>
+      <span class="sc-ball-icon">${BALL_S_MARK}</span>
       <div class="sc-ball-tools sc-ball-tools-top">
         <button type="button" class="sc-orb-btn" data-act="read-page" title="整页速读：概括总结当前网页正文" aria-label="整页速读"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 12h7M9 16h5"/></svg></button>
         <button type="button" class="sc-orb-btn" data-act="summarize-video" title="视频总结：分析当前页面带字幕的视频" aria-label="视频总结"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg></button>
