@@ -19,7 +19,7 @@ a { color: var(--brand); text-decoration: none; }
 /* top bar */
 .topbar { display: flex; align-items: center; gap: 18px; padding: 12px 28px; background: color-mix(in srgb, var(--card) 88%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 650; font-size: 16px; letter-spacing: .2px; }
-.logo { width: 24px; height: 24px; border-radius: 8px; background: linear-gradient(135deg, #6366f1, #8b5cf6); box-shadow: 0 2px 8px rgba(99, 102, 241, .35); display: inline-block; }
+.logo { width: 26px; height: 26px; border-radius: 7px; display: block; flex: none; box-shadow: 0 2px 8px rgba(99, 102, 241, .28); }
 .tabs { display: flex; gap: 2px; padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
 .tabs a { padding: 4px 14px; border-radius: 8px; color: var(--muted); font-size: 13px; transition: color .15s ease, background .15s ease; }
 .tabs a:hover { color: var(--text); }

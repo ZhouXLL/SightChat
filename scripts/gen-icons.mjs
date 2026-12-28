@@ -1,13 +1,19 @@
-// Generates the extension PNG icons without any image dependency.
+// Generates the extension PNG icons from the app logo without any image dependency.
+// Source artwork: scripts/assets/icon-source.png (1254x1254: white rounded tile with
+// the purple overlapping-leaf mark, on a pale lavender canvas).
 // Run: npm run icons
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const srcFile = resolve(root, 'scripts', 'assets', 'icon-source.png');
 const outDir = resolve(root, 'public', 'icons');
 mkdirSync(outDir, { recursive: true });
+
+/** Crop window inside the 1254x1254 source: the white tile, measured from the artwork. */
+const TILE = { cx: 626, cy: 624.5, size: 814, radius: 0.245 };
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -53,77 +59,118 @@ function encodePng(width, height, rgba) {
   ]);
 }
 
-function pointInTriangle(px, py, a, b, c) {
-  const d1 = (px - b[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (py - b[1]);
-  const d2 = (px - c[0]) * (b[1] - c[1]) - (b[0] - c[0]) * (py - c[1]);
-  const d3 = (px - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (py - a[1]);
-  const hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
-  const hasPos = d1 > 0 || d2 > 0 || d3 > 0;
-  return !(hasNeg && hasPos);
-}
-
-function sample(x, y, size) {
-  const u = x / size;
-  const v = y / size;
-  const radius = 0.22;
-  const dx = Math.min(u, 1 - u);
-  const dy = Math.min(v, 1 - v);
-  // rounded-rect mask
-  if (dx < radius && dy < radius) {
-    const ox = radius - dx;
-    const oy = radius - dy;
-    if (ox * ox + oy * oy > radius * radius) return [0, 0, 0, 0];
-  }
-  const t = (u + v) / 2;
-  let r = 99 + (139 - 99) * t;
-  let g = 102 + (92 - 102) * t;
-  let b = 241 + (246 - 241) * t;
-
-  const cx = 0.5;
-  const cy = 0.46;
-  const br = 0.3;
-  const inBubble = Math.hypot(u - cx, v - cy) <= br;
-  const inTail = pointInTriangle(u, v, [0.36, 0.64], [0.62, 0.66], [0.32, 0.88]);
-  if (inBubble || inTail) {
-    r = 255;
-    g = 255;
-    b = 255;
-    const dots = [0.38, 0.5, 0.62];
-    for (const d of dots) {
-      if (Math.hypot(u - d, v - 0.46) <= 0.048) {
-        r = 99;
-        g = 102;
-        b = 241;
-      }
+/** Minimal 8-bit RGB/RGBA, non-interlaced PNG decoder built on zlib. */
+function decodePng(buf) {
+  let off = 8;
+  let width = 0;
+  let height = 0;
+  let colorType = 0;
+  const idat = [];
+  while (off < buf.length) {
+    const len = buf.readUInt32BE(off);
+    const type = buf.toString('ascii', off + 4, off + 8);
+    const data = buf.subarray(off + 8, off + 8 + len);
+    off += 12 + len;
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      if (data[8] !== 8 || data[12] !== 0) throw new Error('unsupported PNG (need 8-bit, non-interlaced)');
+      colorType = data[9];
+      if (colorType !== 2 && colorType !== 6) throw new Error(`unsupported PNG color type ${colorType}`);
+    } else if (type === 'IDAT') {
+      idat.push(data);
+    } else if (type === 'IEND') {
+      break;
     }
   }
-  return [r, g, b, 255];
+  const bpp = colorType === 6 ? 4 : 3;
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const stride = width * bpp;
+  const out = Buffer.alloc(width * height * bpp);
+  let prev = Buffer.alloc(stride);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    const cur = Buffer.alloc(stride);
+    for (let x = 0; x < stride; x++) {
+      const a = x >= bpp ? cur[x - bpp] : 0;
+      const b = prev[x];
+      const c = x >= bpp ? prev[x - bpp] : 0;
+      let v = line[x];
+      if (filter === 1) v = (v + a) & 255;
+      else if (filter === 2) v = (v + b) & 255;
+      else if (filter === 3) v = (v + ((a + b) >> 1)) & 255;
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        v = (v + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c)) & 255;
+      } else if (filter !== 0) {
+        throw new Error(`bad PNG filter ${filter}`);
+      }
+      cur[x] = v;
+    }
+    cur.copy(out, y * stride);
+    prev = cur;
+  }
+  return { width, height, bpp, data: out };
+}
+
+const src = decodePng(readFileSync(srcFile));
+
+/** Bilinear RGB sample at a source pixel coordinate (pixel centers at +0.5). */
+function sampleRgb(sx, sy, acc) {
+  const x = Math.min(Math.max(sx - 0.5, 0), src.width - 1);
+  const y = Math.min(Math.max(sy - 0.5, 0), src.height - 1);
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const x1 = Math.min(x0 + 1, src.width - 1);
+  const y1 = Math.min(y0 + 1, src.height - 1);
+  const fx = x - x0;
+  const fy = y - y0;
+  const p = (px, py, ch) => src.data[(py * src.width + px) * src.bpp + ch];
+  for (let ch = 0; ch < 3; ch++) {
+    const top = p(x0, y0, ch) * (1 - fx) + p(x1, y0, ch) * fx;
+    const bot = p(x0, y1, ch) * (1 - fx) + p(x1, y1, ch) * fx;
+    acc[ch] += top * (1 - fy) + bot * fy;
+  }
+}
+
+/** Signed distance to the tile's rounded square in normalised [0,1] coordinates. */
+function roundedRectDistance(u, v, r) {
+  const qx = Math.abs(u - 0.5) - (0.5 - r);
+  const qy = Math.abs(v - 0.5) - (0.5 - r);
+  return Math.min(Math.max(qx, qy), 0) + Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) - r;
 }
 
 function drawIcon(size) {
-  const ss = 3;
-  const big = size * ss;
-  const acc = new Float64Array(size * size * 4);
-  for (let y = 0; y < big; y++) {
-    for (let x = 0; x < big; x++) {
-      const [r, g, b, a] = sample((x + 0.5) / big, (y + 0.5) / big, 1);
-      const idx = ((y / ss) | 0) * size * 4 + ((x / ss) | 0) * 4;
-      const w = a / 255;
-      acc[idx] += r * w;
-      acc[idx + 1] += g * w;
-      acc[idx + 2] += b * w;
-      acc[idx + 3] += a;
-    }
-  }
-  const per = ss * ss;
   const out = Buffer.alloc(size * size * 4);
-  for (let i = 0; i < size * size; i++) {
-    const a = acc[i * 4 + 3] / per;
-    const w = a / 255;
-    out[i * 4] = w > 0 ? Math.round(acc[i * 4] / per / w) : 0;
-    out[i * 4 + 1] = w > 0 ? Math.round(acc[i * 4 + 1] / per / w) : 0;
-    out[i * 4 + 2] = w > 0 ? Math.round(acc[i * 4 + 2] / per / w) : 0;
-    out[i * 4 + 3] = Math.round(a);
+  const K = 8; // supersampling grid per output pixel (anti-aliases the rounded corners)
+  const total = K * K;
+  const left = TILE.cx - TILE.size / 2;
+  const top = TILE.cy - TILE.size / 2;
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
+      const acc = [0, 0, 0];
+      let hits = 0;
+      for (let j = 0; j < K; j++) {
+        for (let i = 0; i < K; i++) {
+          const u = (px + (i + 0.5) / K) / size;
+          const v = (py + (j + 0.5) / K) / size;
+          if (roundedRectDistance(u, v, TILE.radius) > 0) continue;
+          sampleRgb(left + u * TILE.size, top + v * TILE.size, acc);
+          hits++;
+        }
+      }
+      const o = (py * size + px) * 4;
+      if (hits > 0) {
+        out[o] = Math.round(acc[0] / hits);
+        out[o + 1] = Math.round(acc[1] / hits);
+        out[o + 2] = Math.round(acc[2] / hits);
+        out[o + 3] = Math.round((hits / total) * 255);
+      }
+    }
   }
   return encodePng(size, size, out);
 }

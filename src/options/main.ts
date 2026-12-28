@@ -16,7 +16,7 @@ function render(): void {
   const version = chrome.runtime.getManifest().version;
   app.innerHTML = `
     <header class="topbar">
-      <div class="brand"><span class="logo"></span><span>SightChat</span></div>
+      <div class="brand"><img class="logo" src="icons/icon48.png" alt="" width="24" height="24" /><span>SightChat</span></div>
       <nav class="tabs">
         <a href="#/settings" class="${route === 'settings' ? 'active' : ''}">设置</a>
         <a href="#/welcome" class="${route === 'welcome' ? 'active' : ''}">引导</a>
