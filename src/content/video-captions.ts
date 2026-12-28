@@ -1,8 +1,11 @@
 import { formatTimestamp, parseTimestamp } from '../shared/time';
+import { extractWbiKeyFromUrl, genMixinKey, signWbiQuery } from '../shared/wbi';
 
 export interface CaptionCue {
   start: number;
   text: string;
+  /** Optional cue end time in seconds (Bilibili subtitle JSON carries `to`). */
+  end?: number;
 }
 
 export interface CaptionTrack {
@@ -122,11 +125,14 @@ export function parseBilibiliSubtitleJson(raw: string): CaptionCue[] {
     if (!Array.isArray(data.body)) return out;
     for (const item of data.body) {
       if (!item || typeof item !== 'object') continue;
-      const it = item as { from?: unknown; content?: unknown };
+      const it = item as { from?: unknown; to?: unknown; content?: unknown };
       const start = Number(it.from);
+      const end = Number(it.to);
       const content = typeof it.content === 'string' ? it.content.replace(/\s+/g, ' ').trim() : '';
       if (!content || !Number.isFinite(start) || start < 0) continue;
-      out.push({ start, text: content });
+      const cue: CaptionCue = { start, text: content };
+      if (Number.isFinite(end) && end > start) cue.end = end;
+      out.push(cue);
     }
   } catch {
     /* malformed subtitle JSON */
@@ -386,34 +392,86 @@ interface BilibiliTrackLookup {
   error: string;
 }
 
+interface BilibiliNavResponse {
+  code?: unknown;
+  data?: { wbi_img?: { img_url?: unknown; sub_url?: unknown } };
+}
+
+let bilibiliMixinKey: { key: string; at: number } | null = null;
+const BILIBILI_WBI_TTL_MS = 30 * 60 * 1000;
+
+/** Exposed for tests so the cached rotating WBI key never leaks between cases. */
+export function clearBilibiliWbiCache(): void {
+  bilibiliMixinKey = null;
+}
+
+/**
+ * Fetch and cache the rotating WBI key pair from `/x/web-interface/nav`.
+ * The endpoint answers even when logged out (`code: -101`) but still returns
+ * `data.wbi_img`; failures simply downgrade to unsigned requests.
+ */
+async function getBilibiliMixinKey(): Promise<string> {
+  if (bilibiliMixinKey && Date.now() - bilibiliMixinKey.at < BILIBILI_WBI_TTL_MS) {
+    return bilibiliMixinKey.key;
+  }
+  try {
+    const res = await fetch('https://api.bilibili.com/x/web-interface/nav', { credentials: 'include' });
+    if (!res.ok) return '';
+    const json = (await res.json()) as BilibiliNavResponse;
+    const img = typeof json?.data?.wbi_img?.img_url === 'string' ? json.data.wbi_img.img_url : '';
+    const sub = typeof json?.data?.wbi_img?.sub_url === 'string' ? json.data.wbi_img.sub_url : '';
+    const key = genMixinKey(extractWbiKeyFromUrl(img), extractWbiKeyFromUrl(sub));
+    if (key.length < 32) return '';
+    bilibiliMixinKey = { key, at: Date.now() };
+    return key;
+  } catch {
+    return '';
+  }
+}
+
 async function fetchBilibiliTracks(info: {
   bvid: string;
   aid: string;
   cid: string;
 }): Promise<BilibiliTrackLookup> {
-  const qs = new URLSearchParams();
-  if (info.bvid) qs.set('bvid', info.bvid);
-  else if (info.aid) qs.set('aid', info.aid);
-  qs.set('cid', info.cid);
-  // The unsigned endpoint is tried first; the wbi path is a fallback for
-  // deployments that route player metadata through the newer route.
-  const endpoints = ['https://api.bilibili.com/x/player/v2', 'https://api.bilibili.com/x/player/wbi/v2'];
+  const params: Record<string, string> = {};
+  if (info.bvid) params.bvid = info.bvid;
+  else if (info.aid) params.aid = info.aid;
+  params.cid = info.cid;
+  const unsigned = new URLSearchParams(params).toString();
+  const mixin = await getBilibiliMixinKey();
+  const signed = mixin ? signWbiQuery(params, mixin, Math.floor(Date.now() / 1000)) : '';
+  // The signed WBI endpoint comes first: the legacy unsigned `/x/player/v2`
+  // can hand out subtitle URLs without a valid signature, and those have been
+  // observed to serve a subtitle file that belongs to a different video.
+  const urls = [
+    ...(signed ? [`https://api.bilibili.com/x/player/wbi/v2?${signed}`] : []),
+    `https://api.bilibili.com/x/player/wbi/v2?${unsigned}`,
+    `https://api.bilibili.com/x/player/v2?${unsigned}`,
+  ];
   let needLogin = false;
   let error = '';
-  for (const endpoint of endpoints) {
+  for (const url of urls) {
     try {
       // Cookies carry the Bilibili login state that unlocks AI caption tracks.
-      const res = await fetch(`${endpoint}?${qs.toString()}`, { credentials: 'include' });
+      const res = await fetch(url, { credentials: 'include' });
       if (!res.ok) {
         error = `HTTP ${res.status}`;
         continue;
       }
-      const json = (await res.json()) as BilibiliPlayerResponse;
+      const json = (await res.json()) as BilibiliPlayerResponse & {
+        data?: { v_voucher?: unknown };
+      };
       if (!json || json.code !== 0) {
         error =
           json && json.code === -352
             ? '触发 B 站风控（-352）'
             : `接口返回 ${String(json?.code ?? '未知')}${typeof json?.message === 'string' && json.message ? `：${json.message}` : ''}`;
+        continue;
+      }
+      // Risk control may answer HTTP 200 with a voucher instead of subtitle data.
+      if (json.data && typeof json.data.v_voucher === 'string' && !json.data.subtitle) {
+        error = '触发 B 站风控';
         continue;
       }
       needLogin = Boolean(json.data?.need_login_subtitle);
@@ -427,6 +485,62 @@ async function fetchBilibiliTracks(info: {
     }
   }
   return { tracks: [], needLogin, error };
+}
+
+/* --------------------- subtitle belong-to-this-video guard --------------------- */
+
+export interface BilibiliCueAssessment {
+  plausible: boolean;
+  lastEnd: number;
+  coverage: number;
+  titleScore: number;
+}
+
+/**
+ * Count distinctive tokens of the title that literally appear in the
+ * transcript: latin/digit words and CJK character bigrams. Used only to spot
+ * transcripts that share nothing with the title, never to reject a transcript
+ * on its own.
+ */
+export function bilibiliTitleScore(title: string, text: string): number {
+  const t = title.toLowerCase();
+  const body = text.toLowerCase();
+  const hits = new Set<string>();
+  for (const m of t.matchAll(/[a-z0-9]{2,}/g)) {
+    if (body.includes(m[0])) hits.add(`w:${m[0]}`);
+  }
+  for (const m of t.matchAll(/[\u4e00-\u9fff]{2,}/g)) {
+    const run = m[0];
+    for (let i = 0; i + 1 < run.length; i++) {
+      const bigram = run.slice(i, i + 2);
+      if (body.includes(bigram)) hits.add(`c:${bigram}`);
+    }
+  }
+  return hits.size;
+}
+
+/**
+ * Bilibili's player API occasionally returns a `subtitle_url` that points to a
+ * subtitle file of a completely different video ("串台"). A cue that ends far
+ * past the video duration, a transcript that barely covers a long video, or a
+ * transcript sharing zero words with the title while covering less than 70% of
+ * the runtime is treated as suspicious and never sent to the model as-is.
+ */
+export function assessBilibiliCues(
+  cues: CaptionCue[],
+  durationSec: number,
+  title: string,
+): BilibiliCueAssessment {
+  const lastEnd = cues.reduce((max, c) => Math.max(max, c.end ?? c.start), 0);
+  const coverage = durationSec > 0 ? lastEnd / durationSec : 0;
+  const titleScore = bilibiliTitleScore(title, cues.map((c) => c.text).join('\n'));
+  let plausible = true;
+  if (durationSec > 0) {
+    if (lastEnd > durationSec * 1.2 + 10) plausible = false;
+    else if (lastEnd < durationSec * 0.25 && durationSec >= 60) plausible = false;
+    else if (titleScore === 0 && coverage < 0.7) plausible = false;
+  }
+  return { plausible, lastEnd, coverage, titleScore };
 }
 
 async function fetchBilibiliCues(tracks: CaptionTrack[]): Promise<CaptionCue[]> {
@@ -458,6 +572,8 @@ async function fetchBilibiliStateFromHtml(url: string, pageNo?: number): Promise
   }
 }
 
+const BILIBILI_MAX_ATTEMPTS = 4;
+
 async function extractBilibiliVideo(
   doc: Document,
   loc: Location,
@@ -469,15 +585,13 @@ async function extractBilibiliVideo(
   if (!info) return null;
   const title = info.title || base.title;
   const durationSec = base.durationSec || info.durationSec;
-  let tracks = info.tracks;
-  let needLogin = false;
-  let apiError = '';
-  if (tracks.length === 0) {
-    const lookup = await fetchBilibiliTracks(info);
-    tracks = lookup.tracks;
-    needLogin = lookup.needLogin;
-    apiError = lookup.error;
-  }
+  const lookup = await fetchBilibiliTracks(info);
+  let tracks = lookup.tracks;
+  const needLogin = lookup.needLogin;
+  const apiError = lookup.error;
+  // Server-rendered state sometimes ships ready track URLs; use them only when
+  // the player API gave us nothing and login is not the blocker.
+  if (tracks.length === 0 && info.tracks.length > 0 && !needLogin) tracks = info.tracks;
   if (tracks.length === 0) {
     let error: string;
     if (needLogin) {
@@ -489,18 +603,32 @@ async function extractBilibiliVideo(
     }
     return { ...base, title, durationSec, cues: [], source: 'none', error };
   }
-  const cues = await fetchBilibiliCues(tracks);
-  if (cues.length === 0) {
-    return {
-      ...base,
-      title,
-      durationSec,
-      cues: [],
-      source: 'none',
-      error: '下载 B 站字幕内容失败，请稍后重试',
-    };
+  let sawCues = false;
+  for (let attempt = 0; attempt < BILIBILI_MAX_ATTEMPTS; attempt++) {
+    if (attempt > 0) {
+      // Each player API call hands out a fresh signed subtitle URL; a subtitle
+      // that failed the content check gets another chance against a new URL.
+      const again = await fetchBilibiliTracks(info);
+      tracks = again.tracks;
+    }
+    if (tracks.length === 0) continue;
+    const cues = await fetchBilibiliCues(tracks);
+    if (cues.length === 0) continue;
+    sawCues = true;
+    if (assessBilibiliCues(cues, durationSec, title).plausible) {
+      return { ...base, title, durationSec, cues, source: 'bilibili' };
+    }
   }
-  return { ...base, title, durationSec, cues, source: 'bilibili' };
+  return {
+    ...base,
+    title,
+    durationSec,
+    cues: [],
+    source: 'none',
+    error: sawCues
+      ? 'B 站返回的字幕与本视频不匹配（B 站字幕接口偶发「串台」），已取消本次总结，请稍后重试'
+      : '下载 B 站字幕内容失败，请稍后重试',
+  };
 }
 
 async function fetchCaptionCues(tracks: CaptionTrack[]): Promise<CaptionCue[]> {

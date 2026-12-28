@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  assessBilibiliCues,
+  bilibiliTitleScore,
+  clearBilibiliWbiCache,
   decodeXmlEntities,
   extractJsonObjectAfter,
   extractVideoCaptions,
@@ -122,9 +125,11 @@ describe('bilibili captions', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    clearBilibiliWbiCache();
   });
 
-  it('parses subtitle JSON body into cues', () => {
+  it('parses subtitle JSON body into cues with end times', () => {
     const raw = JSON.stringify({
       body: [
         { from: 0.25, to: 2.8, content: '第一句' },
@@ -134,8 +139,8 @@ describe('bilibili captions', () => {
       ],
     });
     expect(parseBilibiliSubtitleJson(raw)).toEqual([
-      { start: 0.25, text: '第一句' },
-      { start: 3, text: '第二句 换行' },
+      { start: 0.25, text: '第一句', end: 2.8 },
+      { start: 3, text: '第二句 换行', end: 5 },
     ]);
     expect(parseBilibiliSubtitleJson('not json')).toEqual([]);
   });
@@ -217,7 +222,8 @@ describe('bilibili captions', () => {
         if (url.startsWith('https://aisubtitle.hdslb.com/')) {
           return {
             ok: true,
-            text: async () => JSON.stringify({ body: [{ from: 2, to: 4, content: '来自服务端状态的字幕' }] }),
+            text: async () =>
+              JSON.stringify({ body: [{ from: 2, to: 300, content: '测试视频 来自服务端状态的字幕' }] }),
           };
         }
         return { ok: false, status: 404 };
@@ -240,7 +246,7 @@ describe('bilibili captions', () => {
     const res = await extractVideoCaptions(doc, loc);
     expect(res.source).toBe('bilibili');
     expect(res.title).toBe('测试视频');
-    expect(res.cues).toEqual([{ start: 2, text: '来自服务端状态的字幕' }]);
+    expect(res.cues).toEqual([{ start: 2, text: '测试视频 来自服务端状态的字幕', end: 300 }]);
     expect(calls[0].url).toBe('https://www.bilibili.com/video/BV1test?p=2');
     expect(calls[0].credentials).toBe('include');
   });
@@ -250,7 +256,7 @@ describe('bilibili captions', () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       calls.push({ url, credentials: init?.credentials });
-      if (url.includes('api.bilibili.com/x/player/v2')) {
+      if (url.includes('api.bilibili.com/x/player/')) {
         return {
           ok: true,
           json: async () => ({
@@ -276,8 +282,8 @@ describe('bilibili captions', () => {
           text: async () =>
             JSON.stringify({
               body: [
-                { from: 1.5, to: 3, content: '第一句' },
-                { from: 4, to: 5, content: '第二句' },
+                { from: 1.5, to: 3, content: '测试视频 第一句' },
+                { from: 4, to: 300, content: '第二句 收尾' },
               ],
             }),
         };
@@ -301,10 +307,10 @@ describe('bilibili captions', () => {
     expect(res.source).toBe('bilibili');
     expect(res.title).toBe('测试视频');
     expect(res.cues).toEqual([
-      { start: 1.5, text: '第一句' },
-      { start: 4, text: '第二句' },
+      { start: 1.5, text: '测试视频 第一句', end: 3 },
+      { start: 4, text: '第二句 收尾', end: 300 },
     ]);
-    const apiCall = calls.find((c) => c.url.includes('api.bilibili.com'));
+    const apiCall = calls.find((c) => c.url.includes('api.bilibili.com/x/player/'));
     expect(apiCall?.url).toContain('bvid=BV1test');
     expect(apiCall?.url).toContain('cid=222');
     expect(apiCall?.credentials).toBe('include');
@@ -334,5 +340,221 @@ describe('bilibili captions', () => {
     const res = await extractVideoCaptions(doc, loc);
     expect(res.source).toBe('none');
     expect(res.error).toContain('登录');
+  });
+
+  it('scores title tokens against the transcript', () => {
+    expect(
+      bilibiliTitleScore('「Github一周热点143期」Anthropic 编程语言', '这期聊 github 和 Anthropic 的新语言'),
+    ).toBeGreaterThan(0);
+    expect(bilibiliTitleScore('「Github一周热点143期」Anthropic 编程语言', '古装短剧对白：我穿越了')).toBe(0);
+  });
+
+  it('flags subtitle tracks that do not belong to this video', () => {
+    // 488s video, transcript ends at 270s and shares nothing with the title.
+    const mismatched = assessBilibiliCues(
+      [{ start: 1, text: '古装短剧对白', end: 270 }],
+      488,
+      '「Github一周热点143期」谷歌开源 3D 数字人模型',
+    );
+    expect(mismatched.plausible).toBe(false);
+    expect(mismatched.coverage).toBeCloseTo(270 / 488, 3);
+    expect(mismatched.titleScore).toBe(0);
+    // Same coverage but the title is actually mentioned: accepted.
+    expect(
+      assessBilibiliCues(
+        [{ start: 1, text: '本期聊聊 3D 数字人模型', end: 270 }],
+        488,
+        '谷歌开源 3D 数字人模型',
+      ).plausible,
+    ).toBe(true);
+    // Cues running far past the runtime are always rejected.
+    expect(assessBilibiliCues([{ start: 1, text: 'hello', end: 600 }], 120, 'hello').plausible).toBe(false);
+    // Transcripts covering almost nothing of a long video are rejected.
+    expect(assessBilibiliCues([{ start: 1, text: 'hello', end: 20 }], 600, 'hello').plausible).toBe(false);
+    // Unknown duration: nothing to judge against.
+    expect(assessBilibiliCues([{ start: 1, text: 'hello', end: 20 }], 0, '标题').plausible).toBe(true);
+  });
+
+  it('signs the wbi player request with the rotating keys', async () => {
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1702204169 * 1000);
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        calls.push(url);
+        if (url === 'https://api.bilibili.com/x/web-interface/nav') {
+          return {
+            ok: true,
+            json: async () => ({
+              code: -101,
+              data: {
+                wbi_img: {
+                  img_url: 'https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png',
+                  sub_url: 'https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png',
+                },
+              },
+            }),
+          };
+        }
+        if (url.startsWith('https://api.bilibili.com/x/player/wbi/v2?')) {
+          return {
+            ok: true,
+            json: async () => ({
+              code: 0,
+              data: {
+                need_login_subtitle: false,
+                subtitle: {
+                  subtitles: [
+                    {
+                      lan: 'ai-zh',
+                      lan_doc: '中文（自动生成）',
+                      subtitle_url: '//aisubtitle.hdslb.com/s.json',
+                    },
+                  ],
+                },
+              },
+            }),
+          };
+        }
+        if (url.startsWith('https://aisubtitle.hdslb.com/s.json')) {
+          return {
+            ok: true,
+            text: async () => JSON.stringify({ body: [{ from: 1, to: 300, content: '测试视频 第一句' }] }),
+          };
+        }
+        return { ok: false, status: 404 };
+      }),
+    );
+    const stateNoUrls = STATE_SCRIPT.replace(/"subtitle_url":"[^"]*"/g, '"subtitle_url":""');
+    const doc = {
+      title: '',
+      querySelectorAll: (sel: string) => (sel === 'script' ? [{ textContent: stateNoUrls }] : []),
+      querySelector: () => null,
+    } as unknown as Document;
+    const res = await extractVideoCaptions(doc, {
+      hostname: 'www.bilibili.com',
+      href: 'https://www.bilibili.com/video/BV1test?p=2',
+      search: '?p=2',
+    } as unknown as Location);
+    expect(res.source).toBe('bilibili');
+    const api = calls.find((u) => u.includes('/x/player/'));
+    expect(api).toBe(
+      'https://api.bilibili.com/x/player/wbi/v2?bvid=BV1test&cid=222&wts=1702204169&w_rid=f2d16325ee18e4c2e1eb1ccccf06dabc',
+    );
+    expect(calls.some((u) => u.includes('/x/player/v2?'))).toBe(false);
+    nowSpy.mockRestore();
+  });
+
+  it('retries when a subtitle belongs to another video and keeps the plausible one', async () => {
+    let apiCalls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith('https://api.bilibili.com/x/player/')) {
+          apiCalls++;
+          const name = apiCalls === 1 ? 'wrong.json' : 'right.json';
+          return {
+            ok: true,
+            json: async () => ({
+              code: 0,
+              data: {
+                need_login_subtitle: false,
+                subtitle: {
+                  subtitles: [
+                    {
+                      lan: 'ai-zh',
+                      lan_doc: '中文（自动生成）',
+                      subtitle_url: `//aisubtitle.hdslb.com/${name}`,
+                    },
+                  ],
+                },
+              },
+            }),
+          };
+        }
+        if (url.endsWith('/wrong.json')) {
+          return {
+            ok: true,
+            text: async () => JSON.stringify({ body: [{ from: 1, to: 200, content: '古装短剧对白' }] }),
+          };
+        }
+        if (url.endsWith('/right.json')) {
+          return {
+            ok: true,
+            text: async () => JSON.stringify({ body: [{ from: 1, to: 300, content: '测试视频 第一句' }] }),
+          };
+        }
+        return { ok: false, status: 404 };
+      }),
+    );
+    const stateNoUrls = STATE_SCRIPT.replace(/"subtitle_url":"[^"]*"/g, '"subtitle_url":""');
+    const doc = {
+      title: '',
+      querySelectorAll: (sel: string) => (sel === 'script' ? [{ textContent: stateNoUrls }] : []),
+      querySelector: () => null,
+    } as unknown as Document;
+    const res = await extractVideoCaptions(doc, {
+      hostname: 'www.bilibili.com',
+      href: 'https://www.bilibili.com/video/BV1test?p=2',
+      search: '?p=2',
+    } as unknown as Location);
+    expect(res.source).toBe('bilibili');
+    expect(res.cues).toEqual([{ start: 1, text: '测试视频 第一句', end: 300 }]);
+    expect(apiCalls).toBe(2);
+  });
+
+  it('cancels the summary when every returned subtitle is mismatched', async () => {
+    let apiCalls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith('https://api.bilibili.com/x/player/')) {
+          apiCalls++;
+          return {
+            ok: true,
+            json: async () => ({
+              code: 0,
+              data: {
+                need_login_subtitle: false,
+                subtitle: {
+                  subtitles: [
+                    {
+                      lan: 'ai-zh',
+                      lan_doc: '中文（自动生成）',
+                      subtitle_url: '//aisubtitle.hdslb.com/wrong.json',
+                    },
+                  ],
+                },
+              },
+            }),
+          };
+        }
+        if (url.endsWith('/wrong.json')) {
+          return {
+            ok: true,
+            text: async () => JSON.stringify({ body: [{ from: 1, to: 200, content: '古装短剧对白' }] }),
+          };
+        }
+        return { ok: false, status: 404 };
+      }),
+    );
+    const stateNoUrls = STATE_SCRIPT.replace(/"subtitle_url":"[^"]*"/g, '"subtitle_url":""');
+    const doc = {
+      title: '',
+      querySelectorAll: (sel: string) => (sel === 'script' ? [{ textContent: stateNoUrls }] : []),
+      querySelector: () => null,
+    } as unknown as Document;
+    const res = await extractVideoCaptions(doc, {
+      hostname: 'www.bilibili.com',
+      href: 'https://www.bilibili.com/video/BV1test?p=2',
+      search: '?p=2',
+    } as unknown as Location);
+    expect(res.source).toBe('none');
+    expect(res.cues).toEqual([]);
+    expect(res.error).toContain('串台');
+    expect(apiCalls).toBe(4);
   });
 });
