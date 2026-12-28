@@ -1,17 +1,17 @@
 # SightChat
 
-> Select-to-chat AI assistant · page summaries · video caption summaries · local long-term memory · image & voice input · works with cloud and local models.
+> **What you see is what you ask** — select-to-chat AI assistant · page summaries · video caption summaries · local long-term memory · image & voice input · works with cloud and local models.
 
-SightChat is a Manifest V3 browser extension: select text on any webpage, ask questions, and chat. You supply your own LLM / Embedding keys. There is **no server**: conversations, long-term memories, vectors and the user profile all live in your browser's local storage.
+SightChat is a Manifest V3 browser extension built on one idea: **what you see is what you ask**. Select text on any webpage, ask questions, and chat. You supply your own LLM / Embedding keys. There is **no server**: conversations, long-term memories, vectors and the user profile all live in your browser's local storage.
 
 [中文 README](./README.md)
 
 ## Screenshots
 
 <p align="center">
-  <img src="docs/images/hero.png" width="900" alt="Select-to-ask: selecting a paragraph on a web page pops the panel open with the selection attached">
+  <img src="docs/images/hero.png" width="900" alt="What you see is what you ask: selecting a paragraph on a web page pops the panel open with the selection attached">
 </p>
-<p align="center"><sub>Select-to-ask — select text on any page, the panel pops up with the selection attached</sub></p>
+<p align="center"><sub>What you see is what you ask — select text on any page, the panel pops up with the selection attached</sub></p>
 
 <table>
   <tr>
@@ -63,7 +63,7 @@ SightChat is a Manifest V3 browser extension: select text on any webpage, ask qu
 
 ## Features
 
-- **Select-to-ask**: left-click select any text on a page and it is attached as context (never triggers inside inputs / textareas / contenteditable).
+- **What you see is what you ask**: left-click select any text on a page and it is attached as context (never triggers inside inputs / textareas / contenteditable).
 - **Isolated conversations**: multiple sessions, each with its **own messages, summary, long-term memories and profile**. Deleting a session deletes all of its memories (single-transaction cascade).
 - **Three-layer memory**: last 10 rounds of raw messages + rolling summary; asynchronously extracted long-term memories (vector recall with similarity threshold, time decay and de-duplication); incrementally patched user profile.
 - **Streaming + Markdown**: SSE streaming with a strict sanitizing Markdown renderer. While the model is thinking, a rotating playful placeholder (e.g. "the model is flying a kite…") is shown; once the answer starts, only clean content remains.
