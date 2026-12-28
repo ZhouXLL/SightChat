@@ -2,7 +2,6 @@ import { PROVIDER_TEMPLATES, lookupModel } from '../shared/models';
 import type { AppConfig, EmbeddingProviderKind } from '../shared/types';
 import { originOf, originPattern } from '../shared/url';
 import { loadConfig, saveConfig } from '../storage/config';
-import { deleteDatabase } from '../storage/db';
 import { callRpc, esc, toast } from './dom';
 
 export const LOCAL_MODELS = [
@@ -76,6 +75,7 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
     ...PROVIDER_TEMPLATES.filter((p) => p.id !== 'custom').map(
       (p) => `<option value="${esc(p.id)}">${esc(p.label)}</option>`,
     ),
+    '<option value="custom">其他模型（自定义 API）</option>',
   ].join('');
 
   const localModelOptions = LOCAL_MODELS.map(
@@ -151,15 +151,6 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
         </div>
       </div>
     </details>
-
-    <section class="card">
-      <h2>数据</h2>
-      <div class="row">
-        <button class="btn" id="btn-reembed" type="button">重建记忆向量</button>
-        <button class="btn danger" id="btn-reset" type="button">重置全部数据</button>
-        <span class="hint" id="reembed-result"></span>
-      </div>
-    </section>
 
     <div class="savebar">
       <button class="btn primary" id="btn-save" type="button">保存设置</button>
@@ -243,6 +234,16 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
   }
 
   function applyTemplate(id: string): void {
+    if (id === 'custom') {
+      // "其他模型": keep whatever is filled in and let the user edit the endpoint.
+      const list = document.getElementById('llm-model-list') as HTMLDataListElement | null;
+      if (list) list.innerHTML = '';
+      updateCap();
+      checkModelMismatch();
+      void refreshGrant();
+      input('llm-base').focus();
+      return;
+    }
     const tpl = PROVIDER_TEMPLATES.find((p) => p.id === id);
     if (!tpl) return;
     input('llm-base').value = tpl.baseUrl;
@@ -469,22 +470,16 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
     }
   }
 
-  document.getElementById('btn-reembed')?.addEventListener('click', async () => {
-    if (!window.confirm('重新计算所有旧记忆的向量，可能耗时并消耗 Embedding 额度。继续？')) return;
-    await runReembed('reembed-result');
-  });
-
-  document.getElementById('btn-reset')?.addEventListener('click', async () => {
-    if (!window.confirm('重置全部数据？此操作无法恢复。')) return;
-    if (!window.confirm('再次确认：删除后无法恢复。')) return;
-    await deleteDatabase().catch(() => {});
-    await chrome.storage.local.clear();
-    toast('已重置，即将重新加载', 'ok');
-    window.setTimeout(() => {
-      location.hash = '#/welcome';
-      location.reload();
-    }, 600);
-  });
+  // Reflect the saved config in the template dropdown: matching template, or "其他模型".
+  const initialTpl = templateByBase(config.llm.baseUrl);
+  if (initialTpl) {
+    providerSelect.value = initialTpl.id;
+    const list = document.getElementById('llm-model-list') as HTMLDataListElement | null;
+    if (list) list.innerHTML = initialTpl.models.map((m) => `<option value="${esc(m)}"></option>`).join('');
+    if (!initialTpl.needsKey) input('llm-key').placeholder = '无需密钥，可留空';
+  } else if (config.llm.baseUrl.trim()) {
+    providerSelect.value = 'custom';
+  }
 
   toggleEmbeddingBox();
   updateCap();

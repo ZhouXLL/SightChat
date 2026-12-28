@@ -1,8 +1,8 @@
 {
   "name": "sightchat",
-  "version": "0.1.22",
+  "version": "0.1.23",
   "private": true,
-  "description": "BYOK 网页划词 AI 对话 Chrome 扩展 · 本地记忆 · 零后端",
+  "description": "网页划词 AI 对话 · 整页速读 · B 站 / YouTube / TED 视频字幕总结 · 本地长期记忆 · 图片与语音输入 · 支持 OpenAI / DeepSeek / Kimi / Ollama 等模型",
   "type": "module",
   "license": "MIT",
   "repository": {

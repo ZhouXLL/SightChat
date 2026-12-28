@@ -3,7 +3,7 @@
   "name": "SightChat",
   "short_name": "SightChat",
   "version": "0.1.0",
-  "description": "BYOK 网页划词 AI 对话插件 — 本地记忆、零后端、数据不出浏览器",
+  "description": "网页划词 AI 对话 · 整页速读 · B 站 / YouTube / TED 视频字幕总结 · 本地长期记忆 · 图片与语音输入 · 支持 OpenAI / DeepSeek / Kimi / Ollama 等模型",
   "minimum_chrome_version": "116",
   "icons": {
     "16": "icons/icon16.png",

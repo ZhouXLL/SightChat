@@ -1,6 +1,6 @@
 # SightChat
 
-> BYOK 网页划词 AI 对话 Chrome 扩展 — 本地记忆、零后端、数据不出浏览器。
+> 网页划词 AI 对话 · 整页速读 · B 站 / YouTube / TED 视频字幕总结 · 本地长期记忆 · 图片与语音输入 · 支持 OpenAI / DeepSeek / Kimi / Ollama 等模型。
 
 SightChat 是一款基于 Manifest V3 的浏览器扩展：在任意网页划词、提问、对话。所有大模型与 Embedding 密钥由你自己填写，插件**没有后端服务**，对话、长期记忆、向量和用户画像全部保存在你的浏览器本地。
 
@@ -93,7 +93,7 @@ npm run build        # 产物在 dist/
 
 - 配置在 `chrome.storage.local`；会话、消息、记忆、向量、画像、图片、任务在 IndexedDB（数据库名 `sightchat`）。
 - 外部请求只有三类：你配置的模型 API、本地 Embedding 模型下载、浏览器内置语音识别。
-- 清除浏览器扩展数据 / 在设置页点「重置全部数据」会删除全部本地记忆与配置。
+- 在扩展管理页清除扩展数据（或移除扩展）会删除全部本地记忆与配置。
 - 本地 Embedding 模型首次使用需要从 HuggingFace（或你填写的镜像）下载模型文件。
 
 ## 架构与数据流
