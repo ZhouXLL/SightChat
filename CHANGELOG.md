@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-12-28
+
+### Added
+
+- **B 站视频字幕总结**：识别 bilibili.com 普通视频页，从内联 `__INITIAL_STATE__` 或服务端 HTML 读取当前分 P 的 `bvid` / `aid` / `cid`（多 P 按 `?p=` 匹配 `videoData.pages[].cid`）；优先使用状态中已带 `subtitle_url` 的字幕轨，否则携带 B 站登录 Cookie 请求 `api.bilibili.com/x/player/v2`（失败时回退 `/x/player/wbi/v2`）获取 CC / AI 字幕轨道，按「人工中文 > AI 中文（`ai-zh`）> 其他中文 > 英文」排序；再以不带 Cookie 的方式下载 `subtitle_url` 字幕 JSON（`body[{from,to,content}]`），转成 `[MM:SS]` 文稿交给原有总结管线，时间戳同样可点击跳转视频。
+- 未登录导致字幕列表为空时明确提示「B 站字幕需要登录后读取」；接口风控 / 失败、无可用字幕、字幕下载失败分别给出对应提示；番剧、直播等暂不支持的页面提示刷新重试且说明范围。
+
 ## [0.1.14] - 2026-12-28
 
 ### Changed
