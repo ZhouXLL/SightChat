@@ -80,6 +80,13 @@ export const PANEL_CSS = `
 .sc-sessions button:disabled { opacity: .45; cursor: default; background: transparent; color: #737373; }
 .sc-sessions button.sc-busy svg { animation: sc-spin 1s linear infinite; }
 .sc-sessions button[data-act="del-conv"]:hover { color: #dc2626; }
+.sc-actions { display: flex; gap: 6px; padding: 0 12px 10px; background: #fff; border-bottom: 1px solid #f0f0f0; flex: none; }
+.sc-actions button { flex: 1; height: 30px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid #e5e5e5; background: #fff; color: #404040; border-radius: 9px; font-size: 12px; font-weight: 500; padding: 0 8px; transition: background .15s ease, border-color .15s ease, color .15s ease; }
+.sc-actions button:hover { background: #f5f5f5; border-color: #d4d4d4; color: #0d0d0d; }
+.sc-actions button:disabled { opacity: .45; cursor: default; background: #fff; }
+.sc-actions svg { display: block; flex: none; }
+.sc-ts { border: none; background: #f2f2f2; color: #0d0d0d; border-radius: 6px; font-size: 12px; padding: 0 5px; margin: 0 2px; font-variant-numeric: tabular-nums; }
+.sc-ts:hover { background: #e5e5e5; }
 
 .sc-jobs { display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: #fafafa; color: #525252; font-size: 12px; border-bottom: 1px solid #f0f0f0; flex: none; }
 .sc-jobs button { margin-left: auto; border: none; background: #0d0d0d; color: #fff; border-radius: 999px; padding: 4px 11px; font-size: 11px; }

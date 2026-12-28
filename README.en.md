@@ -15,6 +15,8 @@ SightChat is a Manifest V3 browser extension: select text on any webpage, ask qu
 - **Resizable chat panel**: minimal monochrome UI; hover any edge or corner of the panel and drag to resize, and the size is remembered.
 - **Image input**: click the image icon or paste (auto-compressed to 1536px), sent in OpenAI multimodal format; warns when the model's vision support is unknown.
 - **Voice input**: click the voice icon to use the browser Web Speech API → text, no LLM involved.
+- **One-click page summary**: distills the current article into a TL;DR, key points and notable details, with automatic chunking for long pages.
+- **Video caption summary**: reads YouTube / WebVTT captions and produces timestamped chapters you can click to seek directly (no captions = clear notice, no audio upload).
 - **Export**: asks the model to turn the current chat into a structured Markdown document (summary, conclusions, steps) and downloads it.
 - **Works in 3 steps**: built-in provider templates; local embedding model (transformers.js) runs inside the browser with no extra key.
 

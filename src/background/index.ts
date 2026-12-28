@@ -14,6 +14,7 @@ import {
   isRpcRequest,
   type PortChatMessage,
   type PortClientMessage,
+  type PortSummarizeMessage,
   type PortServerMessage,
   type RpcRequest,
   type RpcResponse,
@@ -62,6 +63,7 @@ import {
   type WirePart,
 } from './llm';
 import { enqueueJob, kickQueue, setJobNotifier } from './queue';
+import { buildSummaryMessages, buildSummaryPlan, type SummaryInput } from './summarize';
 
 /* ----------------------------- runtime state ------------------------------- */
 
@@ -452,6 +454,126 @@ async function scheduleFollowUps(
   if (config.ui.autoExtract) kickQueue();
 }
 
+/**
+ * Stream a structured page/video summary into the current conversation.
+ * Long inputs are split into bounded chunks (map pass) and then reduced; short
+ * inputs take a single pass. Summaries are saved as a normal round but do not
+ * trigger memory extraction jobs, so page text cannot pollute long-term memory.
+ */
+async function handleSummarize(port: chrome.runtime.Port, msg: PortSummarizeMessage): Promise<void> {
+  const { runId, conversationId } = msg;
+  const controller = new AbortController();
+  runs.set(runId, { conversationId, controller });
+  startKeepAlive();
+  let text = '';
+  let aborted = false;
+
+  try {
+    const config = await loadConfig();
+    if (!hasLlm(config)) {
+      post(port, { t: 'error', runId, code: 'not_configured', message: '尚未配置模型，请先到设置页填写。' });
+      return;
+    }
+    const conv = await getConversation(conversationId);
+    if (!conv) {
+      post(port, { t: 'error', runId, code: 'no_conversation', message: '会话不存在，请新建会话后再试' });
+      return;
+    }
+    const input: SummaryInput = {
+      kind: msg.kind,
+      title: msg.title,
+      url: msg.url,
+      content: msg.content,
+      durationSec: msg.durationSec,
+    };
+    const onDelta = (delta: { text?: string }): void => {
+      if (!delta.text) return;
+      text += delta.text;
+      post(port, { t: 'delta', runId, text: delta.text });
+    };
+    const plan = buildSummaryPlan(input, config.llm.contextWindow, config.llm.maxTokens);
+    if (plan.chunks.length === 1) {
+      await streamChat(config.llm, buildSummaryMessages(input, plan, 'single'), controller.signal, onDelta);
+    } else {
+      post(port, { t: 'status', runId, text: `正在分块整理（共 ${plan.chunks.length} 段）…` });
+      const outlines: string[] = [];
+      for (let i = 0; i < plan.chunks.length; i++) {
+        if (controller.signal.aborted) break;
+        const out = await streamChat(
+          config.llm,
+          buildSummaryMessages(input, plan, 'map', plan.chunks[i]),
+          controller.signal,
+          () => {},
+        );
+        if (out.text.trim()) outlines.push(out.text.trim());
+        post(port, { t: 'status', runId, text: `正在分块整理（${i + 1}/${plan.chunks.length}）…` });
+      }
+      if (!controller.signal.aborted && outlines.length > 0) {
+        const reduced: SummaryInput = { ...input, content: outlines.join('\n\n') };
+        const reducePlan = buildSummaryPlan(reduced, config.llm.contextWindow, config.llm.maxTokens);
+        await streamChat(
+          config.llm,
+          buildSummaryMessages(reduced, reducePlan, 'reduce'),
+          controller.signal,
+          onDelta,
+        );
+      }
+    }
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      aborted = true;
+    } else {
+      const cfg = await loadConfig().catch(() => null);
+      const info = errorInfo(await enrichFetchError(err, cfg?.llm.baseUrl ?? ''));
+      post(port, { t: 'error', runId, code: info.code, message: info.message });
+      return;
+    }
+  } finally {
+    runs.delete(runId);
+    if (runs.size === 0) stopKeepAlive();
+  }
+
+  const convNow = await getConversation(conversationId);
+  if (convNow && text.trim()) {
+    const messages = await getMessages(conversationId);
+    const nextRound = messages.reduce((max, m) => Math.max(max, m.round), 0) + 1;
+    const t = now();
+    const label = `${msg.kind === 'video' ? '视频总结' : '整页速读'}：${msg.title || '当前页面'}`;
+    await addMessage({
+      id: newId('msg'),
+      conversationId,
+      round: nextRound,
+      role: 'user',
+      content: label,
+      assets: [],
+      tokens: estimateTokens(label),
+      createdAt: t,
+    });
+    await addMessage({
+      id: newId('msg'),
+      conversationId,
+      round: nextRound,
+      role: 'assistant',
+      content: text,
+      assets: [],
+      tokens: estimateTokens(text),
+      createdAt: t + 1,
+      finishReason: aborted ? 'aborted' : 'stop',
+    });
+    const patch: Partial<Conversation> = { messageCount: (convNow.messageCount ?? 0) + 2, updatedAt: now() };
+    if (convNow.title === '新会话' && nextRound === 1) patch.title = (msg.title || label).slice(0, 20);
+    await patchConversation(conversationId, patch);
+  }
+  post(port, {
+    t: 'done',
+    runId,
+    finishReason: aborted ? 'aborted' : 'stop',
+    aborted,
+    truncated: false,
+    assistantMessageId: '',
+  });
+}
+
 /* ---------------------------------- RPC ------------------------------------- */
 
 async function handleRpc(req: RpcRequest): Promise<unknown> {
@@ -629,6 +751,7 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener((message: PortClientMessage) => {
     if (!message || typeof message !== 'object') return;
     if (message.t === 'chat') void handleChat(port, message);
+    else if (message.t === 'summarize') void handleSummarize(port, message);
     else if (message.t === 'abort') runs.get(message.runId)?.controller.abort();
     // 'ping' needs no handling: receiving it already resets the worker idle timer.
   });

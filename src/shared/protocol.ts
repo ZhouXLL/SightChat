@@ -9,6 +9,18 @@ export interface PortChatMessage {
   assetIds: string[];
 }
 
+export interface PortSummarizeMessage {
+  t: 'summarize';
+  runId: string;
+  conversationId: string;
+  kind: 'page' | 'video';
+  title: string;
+  url: string;
+  content: string;
+  durationSec?: number;
+  videoIndex?: number;
+}
+
 export interface PortAbortMessage {
   t: 'abort';
   runId: string;
@@ -19,7 +31,7 @@ export interface PortPingMessage {
   t: 'ping';
 }
 
-export type PortClientMessage = PortChatMessage | PortAbortMessage | PortPingMessage;
+export type PortClientMessage = PortChatMessage | PortSummarizeMessage | PortAbortMessage | PortPingMessage;
 
 export interface PortDelta {
   t: 'delta';
@@ -58,7 +70,14 @@ export interface PortJobs {
   pending: number;
 }
 
-export type PortServerMessage = PortDelta | PortMeta | PortDone | PortError | PortJobs;
+/** Progress notice for multi-chunk summarization, shown in the thinking slot. */
+export interface PortStatus {
+  t: 'status';
+  runId: string;
+  text: string;
+}
+
+export type PortServerMessage = PortDelta | PortMeta | PortDone | PortError | PortJobs | PortStatus;
 
 export interface RpcRequestMap {
   'sessions.list': Record<string, never>;

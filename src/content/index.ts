@@ -1,6 +1,7 @@
 import { MAX_SELECTION_CHARS, PORT_NAME } from '../shared/constants';
 import { newId } from '../shared/ids';
-import { escapeHtml, renderMarkdown } from '../shared/markdown';
+import { decorateTimestamps, escapeHtml, renderMarkdown } from '../shared/markdown';
+import { formatTimestamp } from '../shared/time';
 import type {
   PortClientMessage,
   PortServerMessage,
@@ -12,7 +13,9 @@ import type {
 import type { Conversation, Message, PublicConfig } from '../shared/types';
 import { downloadText } from './export';
 import { compressImageFile } from './image';
+import { extractPageContent } from './page-read';
 import { isSpeechSupported, SpeechInput } from './speech';
+import { extractVideoCaptions, formatTranscript, seekVideo } from './video-captions';
 import { PANEL_CSS } from './styles';
 
 const HOST_ID = 'sightchat-shadow-host';
@@ -46,6 +49,9 @@ interface Streaming {
   userSelection: string;
   userImages: string[];
   text: string;
+  kind?: 'chat' | 'page' | 'video';
+  status?: string;
+  videoIndex?: number;
 }
 
 interface Ui {
@@ -74,6 +80,7 @@ const state = {
   messages: [] as Message[],
   assetUrls: new Map<string, string>(),
   selection: '',
+  videoIndex: 0,
   images: [] as PendingImage[],
   streaming: null as Streaming | null,
   streamError: null as string | null,
@@ -113,6 +120,11 @@ const PANEL_HTML = `
         <button type="button" data-act="rename-conv" title="重命名" aria-label="重命名"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 7.5l3 3"/></svg></button>
         <button type="button" data-act="del-conv" title="删除会话" aria-label="删除会话"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6.5 7l.8 12.1A1 1 0 0 0 8.3 20h7.4a1 1 0 0 0 1-.9L17.5 7"/></svg></button>
         <button type="button" data-act="export-md" title="整理为 Markdown 文档并下载" aria-label="导出 Markdown 文档"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/></svg></button>
+      </div>
+
+      <div class="sc-actions">
+        <button type="button" data-act="read-page" title="概括总结当前网页正文"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 12h7M9 16h5"/></svg><span>整页速读</span></button>
+        <button type="button" data-act="summarize-video" title="总结分析当前页面带字幕的视频"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg><span>视频总结</span></button>
       </div>
 
       <div class="sc-jobs" hidden>
@@ -612,9 +624,11 @@ function boot(): void {
         state.streaming = null;
         state.streamError = '连接中断，请重试';
         state.streamErrorCode = 'disconnect';
-        state.selection = s.userSelection;
-        ui.input.value = s.userText;
-        autoGrow();
+        if (s.kind === 'chat' || !s.kind) {
+          state.selection = s.userSelection;
+          ui.input.value = s.userText;
+          autoGrow();
+        }
         renderAll();
       }
     });
@@ -634,6 +648,11 @@ function boot(): void {
     if (!s || msg.runId !== s.runId) return;
     switch (msg.t) {
       case 'meta':
+        break;
+      case 'status':
+        s.status = msg.text;
+        stopThinking();
+        updateStreamingBubble();
         break;
       case 'delta':
         if (msg.text) s.text += msg.text;
@@ -662,8 +681,9 @@ function boot(): void {
 
   /* ------------------------------ render ------------------------------ */
 
-  function thinkingHtml(): string {
-    return `<div class="sc-thinking"><span class="sc-thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="sc-thinking-text">${escapeHtml(THINKING_PHRASES[thinkingIdx])}</span></div>`;
+  function thinkingHtml(status?: string): string {
+    const phrase = status || THINKING_PHRASES[thinkingIdx];
+    return `<div class="sc-thinking"><span class="sc-thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="sc-thinking-text">${escapeHtml(phrase)}</span></div>`;
   }
 
   function userMessageHtml(text: string, selection: string, imageUrls: string[]): string {
@@ -686,11 +706,13 @@ function boot(): void {
     const trunc = m.truncated
       ? '<div class="sc-warn"><span>达到输出上限，回答可能被截断</span><button type="button" data-act="settings">调大 max_tokens</button></div>'
       : '';
-    return `<div class="sc-msg sc-assistant"><div class="sc-md">${renderMarkdown(m.content)}</div>${trunc}</div>`;
+    return `<div class="sc-msg sc-assistant"><div class="sc-md">${decorateTimestamps(renderMarkdown(m.content), state.videoIndex)}</div>${trunc}</div>`;
   }
 
   function streamingInner(s: Streaming): string {
-    const body = s.text ? renderMarkdown(s.text) : thinkingHtml();
+    const body = s.text
+      ? decorateTimestamps(renderMarkdown(s.text), s.videoIndex ?? state.videoIndex)
+      : thinkingHtml(s.status);
     return `<div class="sc-md">${body}</div>`;
   }
 
@@ -790,6 +812,11 @@ function boot(): void {
       ui.sendBtn.title = label;
       ui.sendBtn.setAttribute('aria-label', label);
     }
+    ui.shadow
+      .querySelectorAll<HTMLButtonElement>('[data-act="read-page"], [data-act="summarize-video"]')
+      .forEach((btn) => {
+        btn.disabled = Boolean(state.streaming);
+      });
     ui.speechBtn.classList.toggle('sc-active', speech.active);
     const speechMode = speech.active ? 'on' : 'off';
     if (ui.speechBtn.dataset.mode !== speechMode) {
@@ -1043,7 +1070,7 @@ function boot(): void {
     state.streaming = null;
     state.streamError = message;
     state.streamErrorCode = code ?? null;
-    if (s) {
+    if (s && (s.kind === 'chat' || !s.kind)) {
       // Give the user their input back so nothing is lost on failure.
       state.selection = s.userSelection;
       ui.input.value = s.userText;
@@ -1131,6 +1158,78 @@ function boot(): void {
         text,
         selection: state.streaming.userSelection,
         assetIds,
+      } satisfies PortClientMessage);
+      startPing();
+    } catch {
+      onStreamError('无法连接后台，请刷新页面重试');
+    }
+  }
+
+  /** Start a streaming page or video-caption summary in the active conversation. */
+  async function startSummary(kind: 'page' | 'video'): Promise<void> {
+    if (state.streaming) return;
+    if (!state.config) await refreshConfig();
+    if (!state.config?.configured) {
+      showToast('请先配置模型 API');
+      renderMessages();
+      return;
+    }
+    let title: string;
+    let content: string;
+    let durationSec: number | undefined;
+    let videoIndex = 0;
+    if (kind === 'page') {
+      const page = extractPageContent(document, location);
+      if (page.text.length < 120) {
+        showToast('当前页面没有可读取的正文');
+        return;
+      }
+      title = page.title;
+      content = page.text;
+    } else {
+      const video = await extractVideoCaptions(document, location);
+      if (video.cues.length === 0) {
+        showToast(video.error || '当前视频没有可用字幕');
+        return;
+      }
+      const transcript = formatTranscript(video.cues);
+      title = video.title;
+      content = transcript.text;
+      durationSec = video.durationSec;
+      videoIndex = video.videoIndex;
+    }
+    if (state.streaming) return;
+    if (!state.convId) await createNewConversation();
+    if (!state.convId) return;
+
+    const runId = newId('run');
+    state.videoIndex = videoIndex;
+    thinkingIdx = 0;
+    state.streaming = {
+      runId,
+      userText: `${kind === 'video' ? '视频总结' : '整页速读'}：${title}`,
+      userSelection: '',
+      userImages: [],
+      text: '',
+      kind,
+      videoIndex,
+    };
+    state.streamError = null;
+    startThinking();
+    renderMessages();
+    renderTools();
+    try {
+      const p = ensurePort();
+      p.postMessage({
+        t: 'summarize',
+        runId,
+        conversationId: state.convId,
+        kind,
+        title,
+        url: location.href,
+        content,
+        durationSec,
+        videoIndex,
       } satisfies PortClientMessage);
       startPing();
     } catch {
@@ -1236,6 +1335,22 @@ function boot(): void {
       case 'export-md':
         void exportMarkdown();
         break;
+      case 'read-page':
+        void startSummary('page');
+        break;
+      case 'summarize-video':
+        void startSummary('video');
+        break;
+      case 'seek': {
+        const sec = Number(target.dataset.time);
+        const vindex = Number(target.dataset.vindex ?? 0);
+        if (Number.isFinite(sec) && seekVideo(document, vindex, sec)) {
+          showToast(`已跳转到 ${formatTimestamp(sec)}`);
+        } else {
+          showToast('当前页面没有可跳转的视频');
+        }
+        break;
+      }
       case 'settings':
         void openOptions('settings');
         break;
