@@ -101,22 +101,46 @@ export const PANEL_CSS = `
 .sc-head-actions button:hover { background: #f2f2f2; color: #0d0d0d; }
 
 .sc-sessions { display: flex; align-items: center; gap: 2px; padding: 0 10px 10px 12px; background: #fff; border-bottom: 1px solid #f0f0f0; flex: none; }
-.sc-conv {
-  flex: 1; min-width: 0; height: 32px; border: none; border-radius: 9px; background: transparent;
-  font-family: inherit; font-size: 13px; font-weight: 500; color: #0d0d0d; padding: 0 8px;
-  cursor: pointer; outline: none; text-overflow: ellipsis;
+.sc-conv-wrap { position: relative; flex: 1; min-width: 0; }
+.sc-conv-btn {
+  display: flex; align-items: center; gap: 4px; width: 100%; max-width: 100%; height: 32px; padding: 0 6px 0 9px;
+  border: none; border-radius: 9px; background: transparent; color: #0d0d0d;
+  font-family: inherit; font-size: 13px; font-weight: 500; text-align: left;
+  transition: background .15s ease;
 }
-.sc-conv:hover { background: #f5f5f5; }
-.sc-conv:focus-visible { box-shadow: 0 0 0 2px #d4d4d4; }
-.sc-sessions button {
+.sc-conv-btn:hover, .sc-conv-btn[aria-expanded="true"] { background: #f3f3f3; }
+.sc-conv-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px #d4d4d4; }
+.sc-conv-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-conv-caret { flex: none; color: #8a8a8a; transition: transform .16s ease; }
+.sc-conv-btn[aria-expanded="true"] .sc-conv-caret { transform: rotate(180deg); }
+.sc-conv-menu {
+  position: absolute; left: 0; top: calc(100% + 6px); z-index: 14; width: max-content; min-width: 220px; max-width: 300px;
+  max-height: 240px; overflow-y: auto; padding: 6px; background: #fff;
+  border: 1px solid rgba(15, 23, 42, .08); border-radius: 14px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .16), 0 2px 6px rgba(0, 0, 0, .06);
+  animation: sc-menu-in .14s ease;
+  scrollbar-width: thin; scrollbar-color: #d4d4d4 transparent;
+}
+.sc-conv-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+  padding: 8px 10px; border: none; border-radius: 9px; background: transparent; color: #404040;
+  font-family: inherit; font-size: 13px; line-height: 1.35; text-align: left;
+  transition: background .12s ease, color .12s ease;
+}
+.sc-conv-item:hover { background: #f4f4f4; color: #0d0d0d; }
+.sc-conv-item.active { background: #f0f0f0; color: #0d0d0d; font-weight: 600; }
+.sc-conv-item-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-conv-check { flex: none; color: #0d0d0d; }
+.sc-conv-empty { padding: 10px 8px; color: #8a8a8a; font-size: 12.5px; text-align: center; }
+.sc-sessions > button {
   width: 28px; height: 28px; flex: none; display: inline-flex; align-items: center; justify-content: center;
   border: none; background: transparent; border-radius: 8px; padding: 0; color: #737373;
   transition: background .15s ease, color .15s ease;
 }
-.sc-sessions button:hover { background: #f2f2f2; color: #0d0d0d; }
-.sc-sessions button:disabled { opacity: .45; cursor: default; background: transparent; color: #737373; }
-.sc-sessions button.sc-busy svg { animation: sc-spin 1s linear infinite; }
-.sc-sessions button[data-act="del-conv"]:hover { color: #dc2626; }
+.sc-sessions > button:hover { background: #f2f2f2; color: #0d0d0d; }
+.sc-sessions > button:disabled { opacity: .45; cursor: default; background: transparent; color: #737373; }
+.sc-sessions > button.sc-busy svg { animation: sc-spin 1s linear infinite; }
+.sc-sessions > button[data-act="del-conv"]:hover { color: #dc2626; }
 .sc-ts { border: none; background: #f2f2f2; color: #0d0d0d; border-radius: 6px; font-size: 12px; padding: 0 5px; margin: 0 2px; font-variant-numeric: tabular-nums; }
 .sc-ts:hover { background: #e5e5e5; }
 
@@ -263,6 +287,7 @@ export const PANEL_CSS = `
 /* toast */
 .sc-toast { pointer-events: none; position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); background: rgba(13, 13, 13, .92); color: #fff; font-size: 12px; border-radius: 999px; padding: 8px 16px; z-index: 20; max-width: 80vw; box-shadow: 0 6px 20px rgba(0, 0, 0, .22); }
 
+@keyframes sc-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
 @keyframes sc-bounce { 0%, 80%, 100% { transform: translateY(0); opacity: .35; } 40% { transform: translateY(-3px); opacity: 1; } }
 @keyframes sc-fade { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
 @keyframes sc-spin { to { transform: rotate(360deg); } }

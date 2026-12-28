@@ -61,7 +61,9 @@ interface Ui {
   shadow: ShadowRoot;
   ball: HTMLElement;
   panel: HTMLElement;
-  convSelect: HTMLSelectElement;
+  convBtn: HTMLButtonElement;
+  convLabel: HTMLElement;
+  convMenu: HTMLElement;
   jobsBar: HTMLElement;
   jobsText: HTMLElement;
   msgs: HTMLElement;
@@ -145,7 +147,13 @@ const PANEL_HTML = `
       </header>
 
       <div class="sc-sessions">
-        <select class="sc-conv" title="切换会话"></select>
+        <div class="sc-conv-wrap">
+          <button type="button" class="sc-conv-btn" data-act="conv-menu" title="切换会话" aria-haspopup="listbox" aria-expanded="false">
+            <span class="sc-conv-label">新会话</span>
+            <svg class="sc-conv-caret" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div class="sc-conv-menu" role="listbox" hidden></div>
+        </div>
         <button type="button" data-act="new-conv" title="新建会话" aria-label="新建会话"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         <button type="button" data-act="rename-conv" title="重命名" aria-label="重命名"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 7.5l3 3"/></svg></button>
         <button type="button" data-act="del-conv" title="删除会话" aria-label="删除会话"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6.5 7l.8 12.1A1 1 0 0 0 8.3 20h7.4a1 1 0 0 0 1-.9L17.5 7"/></svg></button>
@@ -231,7 +239,9 @@ function boot(): void {
     shadow,
     ball: q<HTMLElement>('.sc-ball'),
     panel: q<HTMLElement>('.sc-panel'),
-    convSelect: q<HTMLSelectElement>('.sc-conv'),
+    convBtn: q<HTMLButtonElement>('.sc-conv-btn'),
+    convLabel: q<HTMLElement>('.sc-conv-label'),
+    convMenu: q<HTMLElement>('.sc-conv-menu'),
     jobsBar: q<HTMLElement>('.sc-jobs'),
     jobsText: q<HTMLElement>('.sc-jobs-text'),
     msgs: q<HTMLElement>('.sc-msgs'),
@@ -246,6 +256,20 @@ function boot(): void {
     lightbox: q<HTMLElement>('.sc-lightbox'),
     lightboxImg: q<HTMLImageElement>('.sc-lightbox-img'),
   };
+
+  /** Layout viewport size that excludes classic scrollbars (window.innerWidth includes them). */
+  function viewWidth(): number {
+    return document.documentElement.clientWidth || window.innerWidth;
+  }
+
+  function viewHeight(): number {
+    return document.documentElement.clientHeight || window.innerHeight;
+  }
+
+  function setConvMenu(open: boolean): void {
+    ui.convMenu.hidden = !open;
+    ui.convBtn.setAttribute('aria-expanded', String(open));
+  }
 
   function closeLightbox(): void {
     if (ui.lightbox.hidden) return;
@@ -262,10 +286,18 @@ function boot(): void {
   document.addEventListener(
     'keydown',
     (e) => {
-      if (e.key !== 'Escape' || ui.lightbox.hidden) return;
-      e.preventDefault();
-      e.stopPropagation();
-      closeLightbox();
+      if (e.key !== 'Escape') return;
+      if (!ui.lightbox.hidden) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeLightbox();
+        return;
+      }
+      if (!ui.convMenu.hidden) {
+        e.preventDefault();
+        e.stopPropagation();
+        setConvMenu(false);
+      }
     },
     true,
   );
@@ -334,8 +366,8 @@ function boot(): void {
   }
 
   function applyBallPos(x: number, y: number): void {
-    ball.x = clampNum(x, 0, window.innerWidth - BALL_SIZE);
-    ball.y = clampNum(y, 0, window.innerHeight - BALL_SIZE);
+    ball.x = clampNum(x, 0, viewWidth() - BALL_SIZE);
+    ball.y = clampNum(y, 0, viewHeight() - BALL_SIZE);
     ui.ball.style.left = `${ball.x}px`;
     ui.ball.style.top = `${ball.y}px`;
     ui.ball.style.right = 'auto';
@@ -344,7 +376,7 @@ function boot(): void {
 
   /** A docked orb only exists when it sits flush against the left or right edge. */
   function updateDock(): void {
-    const vw = window.innerWidth;
+    const vw = viewWidth();
     if (ball.x <= 0.5) ball.dock = 'left';
     else if (ball.x + BALL_SIZE >= vw - 0.5) ball.dock = 'right';
     else ball.dock = null;
@@ -359,7 +391,7 @@ function boot(): void {
     ui.ball.classList.toggle('sc-peek', peek);
     ui.ball.classList.toggle('sc-expanded', expanded);
     // Flip the action tray to the roomier side when the orb hugs a horizontal edge.
-    const spaceBelow = window.innerHeight - (ball.y + BALL_SIZE);
+    const spaceBelow = viewHeight() - (ball.y + BALL_SIZE);
     const flipDown = expanded && ball.y < ORB_TOP_SPACE && spaceBelow >= ORB_BOTTOM_SPACE;
     const flipUp = expanded && !flipDown && spaceBelow < ORB_BOTTOM_SPACE && ball.y >= ORB_TOP_SPACE;
     ui.ball.classList.toggle('sc-down', flipDown);
@@ -388,8 +420,8 @@ function boot(): void {
   } | null = null;
 
   function clampPanelSize(w: number, h: number): { w: number; h: number } {
-    const maxW = Math.max(MIN_PANEL_W, window.innerWidth - 24);
-    const maxH = Math.max(MIN_PANEL_H, window.innerHeight - 24);
+    const maxW = Math.max(MIN_PANEL_W, viewWidth() - 24);
+    const maxH = Math.max(MIN_PANEL_H, viewHeight() - 24);
     return {
       w: clampNum(Math.round(w), Math.min(MIN_PANEL_W, maxW), maxW),
       h: clampNum(Math.round(h), Math.min(MIN_PANEL_H, maxH), maxH),
@@ -431,8 +463,8 @@ function boot(): void {
   /** Keep the panel beside the orb instead of covering it. */
   function positionPanel(): void {
     if (!state.open) return;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const vw = viewWidth();
+    const vh = viewHeight();
     const fullH = Math.max(MIN_PANEL_H, vh - 24);
     const { w, h } = clampPanelSize(panelW, panelH > 0 ? panelH : fullH);
     panelW = w;
@@ -453,8 +485,8 @@ function boot(): void {
     const start = panelResizeStart;
     const dx = e.clientX - start.px;
     const dy = e.clientY - start.py;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const vw = viewWidth();
+    const vh = viewHeight();
     const maxW = Math.max(MIN_PANEL_W, vw - 24);
     const maxH = Math.max(MIN_PANEL_H, vh - 24);
     const minW = Math.min(MIN_PANEL_W, maxW);
@@ -547,8 +579,8 @@ function boot(): void {
   }
 
   async function initBall(): Promise<void> {
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const vw = viewWidth();
+    const vh = viewHeight();
     applyBallPos(vw - BALL_SIZE - BALL_MARGIN, Math.round((vh - BALL_SIZE) / 2));
     updateDock();
     try {
@@ -556,7 +588,7 @@ function boot(): void {
       const saved = got[BALL_KEY] as { x?: unknown; y?: unknown; dock?: unknown } | undefined;
       if (saved && typeof saved.x === 'number' && typeof saved.y === 'number') {
         const dock = saved.dock === 'left' || saved.dock === 'right' ? saved.dock : null;
-        const x = dock === 'left' ? 0 : dock === 'right' ? window.innerWidth - BALL_SIZE : saved.x;
+        const x = dock === 'left' ? 0 : dock === 'right' ? viewWidth() - BALL_SIZE : saved.x;
         applyBallPos(x, saved.y);
       }
     } catch {
@@ -594,7 +626,7 @@ function boot(): void {
       updatePeek();
     }
     e.preventDefault();
-    const vw = window.innerWidth;
+    const vw = viewWidth();
     let x = dragStart.bx + dx;
     const y = dragStart.by + dy;
     // Magnetic edge: dragging near the left/right border snaps and docks there.
@@ -652,7 +684,7 @@ function boot(): void {
     updatePeek();
   });
   window.addEventListener('resize', () => {
-    const vw = window.innerWidth;
+    const vw = viewWidth();
     const x = ball.dock === 'left' ? 0 : ball.dock === 'right' ? vw - BALL_SIZE : ball.x;
     applyBallPos(x, ball.y);
     updateDock();
@@ -850,14 +882,20 @@ function boot(): void {
   }
 
   function renderSessions(): void {
+    const current = state.conversations.find((c) => c.id === state.convId);
+    ui.convLabel.textContent = current ? current.title : '新会话';
     if (state.conversations.length === 0) {
-      ui.convSelect.innerHTML = '<option value="">新会话</option>';
+      ui.convMenu.innerHTML = '<div class="sc-conv-empty">暂无历史会话</div>';
       return;
     }
-    ui.convSelect.innerHTML = state.conversations
-      .map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.title)}</option>`)
+    const check =
+      '<svg class="sc-conv-check" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+    ui.convMenu.innerHTML = state.conversations
+      .map((c) => {
+        const active = c.id === state.convId;
+        return `<button type="button" class="sc-conv-item${active ? ' active' : ''}" role="option" aria-selected="${active}" data-act="pick-conv" data-id="${escapeHtml(c.id)}" title="${escapeHtml(c.title)}"><span class="sc-conv-item-title">${escapeHtml(c.title)}</span>${active ? check : ''}</button>`;
+      })
       .join('');
-    if (state.convId) ui.convSelect.value = state.convId;
   }
 
   function renderChips(): void {
@@ -971,6 +1009,7 @@ function boot(): void {
     await ensurePanelSize();
     state.open = true;
     ui.panel.hidden = false;
+    setConvMenu(false);
     panelX = null; // freshly opened panels sit beside the orb again
     positionPanel();
     updatePeek();
@@ -992,6 +1031,7 @@ function boot(): void {
     stopThinking();
     state.open = false;
     ui.panel.hidden = true;
+    setConvMenu(false);
     renderTools();
     renderChips();
     updatePeek();
@@ -1379,6 +1419,9 @@ function boot(): void {
 
   shadow.addEventListener('click', (e) => {
     const target = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
+    if (!ui.convMenu.hidden && !(e.target instanceof Element && e.target.closest('.sc-conv-wrap'))) {
+      setConvMenu(false);
+    }
     if (!target) return;
     const act = target.dataset.act;
     switch (act) {
@@ -1400,6 +1443,15 @@ function boot(): void {
       case 'close':
         requestClose();
         break;
+      case 'conv-menu':
+        setConvMenu(ui.convMenu.hidden === true);
+        break;
+      case 'pick-conv': {
+        const id = target.dataset.id ?? '';
+        setConvMenu(false);
+        void switchConversation(id);
+        break;
+      }
       case 'new-conv':
         void createNewConversation();
         break;
@@ -1478,20 +1530,17 @@ function boot(): void {
     }
   });
 
-  ui.convSelect.addEventListener('change', () => {
-    void (async () => {
-      const id = ui.convSelect.value;
-      if (!id || id === state.convId) return;
-      if (state.streaming) abortStream();
-      state.convId = id;
-      state.messages = [];
-      state.assetUrls.clear();
-      state.streamError = null;
-      renderMessages();
-      await refreshDetail();
-      renderAll();
-    })();
-  });
+  async function switchConversation(id: string): Promise<void> {
+    if (!id || id === state.convId) return;
+    if (state.streaming) abortStream();
+    state.convId = id;
+    state.messages = [];
+    state.assetUrls.clear();
+    state.streamError = null;
+    renderMessages();
+    await refreshDetail();
+    renderAll();
+  }
 
   ui.input.addEventListener('keydown', (e) => {
     e.stopPropagation();

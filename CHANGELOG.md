@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [0.1.25] - 2026-12-28
+
+### Fixed
+
+- **有右侧滚动条的页面里，停靠后的悬浮 S 缩进去就看不见**：`window.innerWidth / innerHeight` 包含经典滚动条宽度（本机实测 15px），此前悬浮球的拖动限位、贴边吸附与停靠判断、贴边半隐藏（`sc-peek` 右移 24px）及面板定位都按 `innerWidth` 计算，球会被定位到滚动条下方，半隐藏后只有约 9px 露在内容区里。现在新增 `viewWidth()` / `viewHeight()`（取 `document.documentElement.clientWidth / clientHeight`，为空时回退 `window.innerWidth / innerHeight`），替换悬浮球初始位置、拖动限位、贴边吸附、停靠检测、上下翻转空间判断、`resize` 处理以及面板尺寸 / 位置 / 缩放的全部计算；旧版本保存的贴右停靠位置（`x = innerWidth - 48`）加载时会被钳制回内容区右缘（`clientWidth - 48`）。实测 15px 滚动条页面：贴右停靠后球 rect 右缘 = `clientWidth`，半隐藏时仍露出 24px（旧逻辑只剩 9px），悬停滑出后与内容区右缘齐平无溢出。
+
+### Changed
+
+- **对话切换下拉框改为自绘浮层菜单**：面板顶部的原生 `<select class="sc-conv">`（系统方形列表、无法改样式）替换为自定义下拉：圆角按钮（会话标题省略 + 灰色小箭头，展开时箭头旋转 180°、按钮浅灰底），点击后弹出 14px 圆角白色浮层（6px 内边距、细描边 + 柔和投影、最大宽 300px / 高 240px 可滚动、轻微下滑淡入），每条会话 9px 圆角 39px 高，悬停浅灰底，当前会话加粗并带右侧对勾；点击外部、选择会话、按 Esc、收起或打开面板都会关闭菜单；无会话时显示「暂无历史会话」。无障碍属性：按钮 `aria-haspopup="listbox"` / `aria-expanded`，菜单 `role="listbox"`，选项 `role="option"` / `aria-selected`。实测 4 条会话：菜单宽 300 高 170 完整落在面板内，当前项 `font-weight: 600` + 对勾、悬停项 `rgb(244,244,244)`，点击第二条后标题与高亮切换，点消息区关闭、Esc 关闭。
+
 ## [0.1.24] - 2026-12-28
 
 ### Changed
