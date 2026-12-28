@@ -71,11 +71,8 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
     </div>
 
     <div class="welcome-foot">
-      <label class="check"><input type="checkbox" id="w-privacy" /> 我已知晓：API Key、对话与记忆仅保存在本机，不上传。</label>
-      <div class="row">
-        <button class="btn ghost" id="w-skip" type="button">稍后配置</button>
-        <button class="btn primary" id="w-finish" type="button">完成</button>
-      </div>
+      <button class="btn ghost" id="w-skip" type="button">稍后配置</button>
+      <button class="btn primary" id="w-finish" type="button">完成</button>
     </div>
   `;
 
@@ -195,10 +192,6 @@ export async function renderWelcome(view: HTMLElement): Promise<void> {
   });
 
   document.getElementById('w-finish')?.addEventListener('click', async () => {
-    if (!$('w-privacy').checked) {
-      toast('请先勾选「我已知晓」', 'error');
-      return;
-    }
     const next = readForm();
     if (!next.llm.baseUrl || !next.llm.model) {
       toast('请填写接口地址与模型名称', 'error');

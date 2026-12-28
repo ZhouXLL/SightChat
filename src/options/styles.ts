@@ -89,8 +89,7 @@ select { max-width: 340px; }
 .step { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; margin-bottom: 16px; box-shadow: var(--shadow); }
 .step h2 { margin-bottom: 14px; }
 .step h2 .num { display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; border-radius: 50%; background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff; font-size: 12px; font-weight: 600; }
-.welcome-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 4px 16px; }
-.welcome-foot .check { margin-bottom: 0; color: var(--muted); font-size: 12px; }
+.welcome-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; padding: 2px 4px 16px; }
 
 /* misc */
 .savebar { position: sticky; bottom: 16px; display: flex; justify-content: flex-end; padding: 12px 0 4px; background: linear-gradient(transparent, var(--bg) 55%); }

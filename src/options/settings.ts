@@ -104,6 +104,23 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
       </div>
     </section>
 
+    <details class="card adv">
+      <summary>高级选项</summary>
+      <div class="adv-body">
+        <div class="row">
+          <label style="flex:1 1 120px"><span class="lbl">temperature</span><input id="llm-temp" type="number" step="0.1" min="0" max="2" value="${config.llm.temperature}" /></label>
+          <label style="flex:1 1 120px"><span class="lbl">max_tokens（0 不传）</span><input id="llm-max" type="number" step="256" min="0" value="${config.llm.maxTokens}" /></label>
+          <label style="flex:1 1 140px"><span class="lbl">上下文窗口（0 自动）</span><input id="llm-ctx" type="number" min="0" step="1024" value="${config.llm.contextWindow}" /></label>
+        </div>
+        <label><span class="lbl">系统提示词</span><textarea id="sys-prompt" rows="3">${esc(config.systemPrompt)}</textarea></label>
+        <div class="row">
+          <label style="flex:2 1 220px"><span class="lbl">本地模型镜像（可选）</span><input id="emb-mirror" type="text" placeholder="https://hf-mirror.com" value="${esc(config.embedding.localMirror)}" /></label>
+          <label style="flex:1 1 120px"><span class="lbl">抽取频率（每 N 轮）</span><input id="ui-every" type="number" min="1" max="20" value="${config.ui.extractEveryN}" /></label>
+          <label style="flex:1 1 120px"><span class="lbl">语音识别语言</span><input id="ui-speech-lang" type="text" value="${esc(config.ui.speechLang)}" /></label>
+        </div>
+      </div>
+    </details>
+
     <section class="card">
       <h2>Embedding（记忆向量）</h2>
       <div class="row" style="margin-bottom:12px">
@@ -134,23 +151,6 @@ export async function renderSettings(view: HTMLElement): Promise<void> {
         <label class="check"><input type="checkbox" id="ui-url" ${config.ui.includePageUrl ? 'checked' : ''} /> 记录页面 URL 与标题</label>
       </div>
     </section>
-
-    <details class="card adv">
-      <summary>高级选项</summary>
-      <div class="adv-body">
-        <div class="row">
-          <label style="flex:1 1 120px"><span class="lbl">temperature</span><input id="llm-temp" type="number" step="0.1" min="0" max="2" value="${config.llm.temperature}" /></label>
-          <label style="flex:1 1 120px"><span class="lbl">max_tokens（0 不传）</span><input id="llm-max" type="number" step="256" min="0" value="${config.llm.maxTokens}" /></label>
-          <label style="flex:1 1 140px"><span class="lbl">上下文窗口（0 自动）</span><input id="llm-ctx" type="number" min="0" step="1024" value="${config.llm.contextWindow}" /></label>
-        </div>
-        <label><span class="lbl">系统提示词</span><textarea id="sys-prompt" rows="3">${esc(config.systemPrompt)}</textarea></label>
-        <div class="row">
-          <label style="flex:2 1 220px"><span class="lbl">本地模型镜像（可选）</span><input id="emb-mirror" type="text" placeholder="https://hf-mirror.com" value="${esc(config.embedding.localMirror)}" /></label>
-          <label style="flex:1 1 120px"><span class="lbl">抽取频率（每 N 轮）</span><input id="ui-every" type="number" min="1" max="20" value="${config.ui.extractEveryN}" /></label>
-          <label style="flex:1 1 120px"><span class="lbl">语音识别语言</span><input id="ui-speech-lang" type="text" value="${esc(config.ui.speechLang)}" /></label>
-        </div>
-      </div>
-    </details>
 
     <div class="savebar">
       <button class="btn primary" id="btn-save" type="button">保存设置</button>

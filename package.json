@@ -1,6 +1,6 @@
 {
   "name": "sightchat",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "private": true,
   "description": "网页划词 AI 对话 · 整页速读 · 视频字幕总结 · 本地长期记忆 · 图片与语音输入 · 支持云端与本地多种模型",
   "type": "module",
