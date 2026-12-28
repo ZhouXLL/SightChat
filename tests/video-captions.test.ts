@@ -5,17 +5,21 @@ import {
   clearBilibiliWbiCache,
   decodeXmlEntities,
   extractJsonObjectAfter,
+  extractTedMetadataUrl,
   extractVideoCaptions,
   formatTranscript,
   isBilibiliHost,
+  isTedHost,
   normalizeBilibiliSubtitleUrl,
   parseBilibiliInitialState,
   parseBilibiliSubtitleJson,
   parseCaptions,
+  parseTedMetadataUrl,
   parseWebVtt,
   parseYoutubeCaptionJson3,
   parseYoutubeCaptionXml,
   pickPreferredBilibiliTracks,
+  pickPreferredTedTracks,
   pickPreferredTrack,
 } from '../src/content/video-captions';
 
@@ -556,5 +560,148 @@ describe('bilibili captions', () => {
     expect(res.cues).toEqual([]);
     expect(res.error).toContain('串台');
     expect(apiCalls).toBe(4);
+  });
+});
+
+describe('ted captions', () => {
+  const META_URL = 'https://hls.ted.com/project_masters/1253/metadata.json?intro_master_id=9294';
+  const VTT = ['WEBVTT', '', '00:00:03.504 --> 00:00:06.000', '早上好，还好吗？'].join('\n');
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('recognises ted hosts only', () => {
+    expect(isTedHost('www.ted.com')).toBe(true);
+    expect(isTedHost('ted.com')).toBe(true);
+    expect(isTedHost('noted.com')).toBe(false);
+    expect(isTedHost('www.youtube.com')).toBe(false);
+  });
+
+  it('finds the metadata url in inline scripts and derives it from the manifest url', () => {
+    expect(
+      parseTedMetadataUrl(
+        '"metadata":"https:\\/\\/hls.ted.com\\/project_masters\\/1253\\/metadata.json?intro_master_id=9294"',
+      ),
+    ).toBe(META_URL);
+    expect(
+      parseTedMetadataUrl(
+        '"hlsUrl":"https://hls.ted.com/project_masters/1253/manifest.m3u8?intro_master_id=9294"',
+      ),
+    ).toBe(META_URL);
+    expect(parseTedMetadataUrl('no video here')).toBe('');
+    const doc = {
+      querySelectorAll: (sel: string) =>
+        sel === 'script' ? [{ textContent: `window.__DATA__={"metadata":"${META_URL}"}` }] : [],
+    } as unknown as Document;
+    expect(extractTedMetadataUrl(doc)).toBe(META_URL);
+  });
+
+  it('prefers simplified Chinese tracks, then traditional Chinese, then English', () => {
+    const ordered = pickPreferredTedTracks([
+      { label: 'English', lang: 'en', url: 'e' },
+      { label: 'Chinese, Traditional', lang: 'zh-tw', url: 't' },
+      { label: 'Chinese, Simplified', lang: 'zh-cn', url: 's' },
+      { label: '日本語', lang: 'ja', url: 'j' },
+    ]);
+    expect(ordered.map((t) => t.lang)).toEqual(['zh-cn', 'zh-tw', 'en', 'ja']);
+  });
+
+  it('loads the ted metadata and subtitle tracks without cookies', async () => {
+    const calls: Array<{ url: string; credentials?: string }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        calls.push({ url, credentials: init?.credentials });
+        if (url === META_URL) {
+          return {
+            ok: true,
+            json: async () => ({
+              domains: [{ duration: 1148.28, primaryDomain: true }],
+              subtitles: [
+                {
+                  code: 'en',
+                  name: 'English',
+                  webvtt:
+                    'https://hls.ted.com/project_masters/1253/subtitles/en/full.vtt?intro_master_id=9294',
+                },
+                {
+                  code: 'zh-cn',
+                  name: 'Chinese, Simplified',
+                  webvtt:
+                    'https://hls.ted.com/project_masters/1253/subtitles/zh-cn/full.vtt?intro_master_id=9294',
+                },
+              ],
+            }),
+          };
+        }
+        if (url.includes('/subtitles/zh-cn/')) return { ok: true, text: async () => VTT };
+        if (url.includes('/subtitles/en/'))
+          return { ok: true, text: async () => VTT.replace('早上好', 'Hello') };
+        return { ok: false, status: 404 };
+      }),
+    );
+    const doc = {
+      title: 'The power of vulnerability | TED Talk',
+      querySelectorAll: (sel: string) => {
+        if (sel === 'script') return [{ textContent: `{"metadata":"${META_URL}"}` }];
+        if (sel === 'track') {
+          return [{ getAttribute: (name: string) => (name === 'kind' ? 'subtitles' : 'data:,WEBVTT') }];
+        }
+        return [];
+      },
+      querySelector: () => null,
+    } as unknown as Document;
+    const res = await extractVideoCaptions(doc, {
+      hostname: 'www.ted.com',
+      href: 'https://www.ted.com/talks/brene_brown_the_power_of_vulnerability',
+      search: '',
+    } as unknown as Location);
+    expect(res.source).toBe('ted');
+    expect(res.cues).toEqual([{ start: 3.504, text: '早上好，还好吗？' }]);
+    expect(calls.map((c) => c.url)).toEqual([
+      META_URL,
+      'https://hls.ted.com/project_masters/1253/subtitles/zh-cn/full.vtt?intro_master_id=9294',
+    ]);
+    expect(calls.every((c) => c.credentials === 'omit')).toBe(true);
+  });
+
+  it('explains why a ted talk cannot be summarized', async () => {
+    const loc = {
+      hostname: 'www.ted.com',
+      href: 'https://www.ted.com/talks/example',
+      search: '',
+    } as unknown as Location;
+    const makeDoc = (scripts: string[]) =>
+      ({
+        title: 'TED',
+        querySelectorAll: (sel: string) => (sel === 'script' ? scripts.map((t) => ({ textContent: t })) : []),
+        querySelector: () => null,
+      }) as unknown as Document;
+
+    // No metadata url anywhere on the page.
+    const missing = await extractVideoCaptions(makeDoc([]), loc);
+    expect(missing.source).toBe('none');
+    expect(missing.error).toContain('刷新页面');
+
+    // Metadata lists no subtitle track.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, json: async () => ({ subtitles: [] }) })),
+    );
+    const empty = await extractVideoCaptions(makeDoc([`{"metadata":"${META_URL}"}`]), loc);
+    expect(empty.source).toBe('none');
+    expect(empty.error).toContain('没有可用字幕');
+
+    // Metadata request fails.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: false, status: 503 })),
+    );
+    const failed = await extractVideoCaptions(makeDoc([`{"metadata":"${META_URL}"}`]), loc);
+    expect(failed.source).toBe('none');
+    expect(failed.error).toContain('503');
   });
 });

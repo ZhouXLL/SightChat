@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-28
+
+### Added
+
+- **TED 演讲字幕总结**：TED 页面的 `<track>` 只是 `data:,WEBVTT` 占位，真实字幕由播放器脚本从 `hls.ted.com` 的 `metadata.json` 拉取后动态挂载，此前点击「视频总结」会提示无字幕。现在识别 ted.com 页面，从内联脚本（兜底 `performance` 资源条目与页面 HTML）读取当前演讲的 `project_masters/<id>/metadata.json`（仅拿到 `manifest.m3u8` 时自动推出同目录的 `metadata.json`），以不带 Cookie 的方式请求（`hls.ted.com` 的 CORS 为 `*`，带凭据会被浏览器拒绝）获取 60+ 条字幕轨，按「简体中文 > 繁体中文 > 英文 > 其他」顺序尝试下载 WebVTT（每轨失败自动换下一轨），解析为带时间戳文稿交给原有总结管线；未找到字幕信息 / 接口失败 / 无可用字幕 / 下载失败分别给出明确提示。
+
 ## [0.1.16] - 2026-12-28
 
 ### Fixed

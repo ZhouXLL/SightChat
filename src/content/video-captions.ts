@@ -14,7 +14,7 @@ export interface CaptionTrack {
   url: string;
 }
 
-export type CaptionSource = 'youtube' | 'bilibili' | 'webvtt' | 'none';
+export type CaptionSource = 'youtube' | 'bilibili' | 'ted' | 'webvtt' | 'none';
 
 export interface VideoCaptureResult {
   title: string;
@@ -631,6 +631,106 @@ async function extractBilibiliVideo(
   };
 }
 
+/* -------------------------------- TED -------------------------------- */
+
+export function isTedHost(hostname: string): boolean {
+  return /(^|\.)ted\.com$/i.test(hostname);
+}
+
+const TED_METADATA_RE = /https:\/\/hls\.ted\.com\/project_masters\/\d+\/metadata\.json(?:\?[^"'\s\\<>]*)?/i;
+const TED_MANIFEST_RE = /https:\/\/hls\.ted\.com\/project_masters\/\d+\/manifest\.m3u8(?:\?[^"'\s\\<>]*)?/i;
+
+/**
+ * TED pages embed the HLS metadata URL of the current talk (in the Next.js
+ * payload). `metadata.json` lists every subtitle track; if only the manifest
+ * URL is around, its sibling metadata URL is derived from it.
+ */
+export function parseTedMetadataUrl(raw: string): string {
+  const text = raw.replace(/\\\//g, '/').replace(/\\u0026/gi, '&');
+  const meta = TED_METADATA_RE.exec(text);
+  if (meta) return meta[0];
+  const manifest = TED_MANIFEST_RE.exec(text);
+  if (manifest) return manifest[0].replace('/manifest.m3u8', '/metadata.json');
+  return '';
+}
+
+export function extractTedMetadataUrl(doc: Document): string {
+  for (const script of Array.from(doc.querySelectorAll('script'))) {
+    const url = parseTedMetadataUrl(script.textContent ?? '');
+    if (url) return url;
+  }
+  // The talk player also loads the manifest, so the resource timing buffer
+  // usually knows the current master even when scripts were rewritten.
+  try {
+    const entries =
+      typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function'
+        ? performance.getEntriesByType('resource')
+        : [];
+    for (const entry of entries) {
+      if (!entry.name.includes('hls.ted.com')) continue;
+      const url = parseTedMetadataUrl(entry.name);
+      if (url) return url;
+    }
+  } catch {
+    /* resource timing unavailable */
+  }
+  const html = doc.documentElement?.innerHTML ?? '';
+  return parseTedMetadataUrl(html);
+}
+
+interface TedMetadata {
+  subtitles?: Array<{ code?: unknown; name?: unknown; webvtt?: unknown }>;
+}
+
+function toTedTrack(raw: unknown): CaptionTrack | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as { code?: unknown; name?: unknown; webvtt?: unknown };
+  const rawUrl = typeof r.webvtt === 'string' ? r.webvtt.trim() : '';
+  const url = normalizeBilibiliSubtitleUrl(rawUrl);
+  if (!url) return null;
+  const lang = typeof r.code === 'string' ? r.code.trim() : '';
+  const label = (typeof r.name === 'string' && r.name.trim()) || lang || '字幕';
+  return { label, lang, url };
+}
+
+/** Chinese tracks first (zh-cn, zh-tw, …), then English, then everything else. */
+export function pickPreferredTedTracks(tracks: CaptionTrack[]): CaptionTrack[] {
+  return pickPreferredTrack(tracks);
+}
+
+async function extractTedVideo(
+  doc: Document,
+  base: { title: string; url: string; durationSec: number; videoIndex: number },
+): Promise<VideoCaptureResult> {
+  const fail = (error: string): VideoCaptureResult => ({ ...base, cues: [], source: 'none', error });
+  const metaUrl = extractTedMetadataUrl(doc);
+  if (!metaUrl) return fail('TED 字幕读取失败：未找到该演讲的字幕信息，请刷新页面后重试');
+  let json: TedMetadata;
+  try {
+    // hls.ted.com answers `Access-Control-Allow-Origin: *`, which browsers
+    // reject for credentialed requests, so cookies must be omitted.
+    const res = await fetch(metaUrl, { credentials: 'omit' });
+    if (!res.ok) return fail(`TED 字幕读取失败（HTTP ${res.status}），请刷新页面后重试`);
+    json = (await res.json()) as TedMetadata;
+  } catch {
+    return fail('TED 字幕读取失败，请检查网络后刷新页面重试');
+  }
+  const list = Array.isArray(json?.subtitles) ? json.subtitles : [];
+  const tracks = pickPreferredTedTracks(list.map(toTedTrack).filter((t): t is CaptionTrack => t !== null));
+  if (tracks.length === 0) return fail('当前 TED 演讲没有可用字幕，无法总结');
+  for (const track of tracks.slice(0, 4)) {
+    try {
+      const res = await fetch(track.url, { credentials: 'omit' });
+      if (!res.ok) continue;
+      const cues = parseWebVtt(await res.text());
+      if (cues.length > 0) return { ...base, cues, source: 'ted' };
+    } catch {
+      /* try next track */
+    }
+  }
+  return fail('下载 TED 字幕内容失败，请稍后重试');
+}
+
 async function fetchCaptionCues(tracks: CaptionTrack[]): Promise<CaptionCue[]> {
   for (const track of tracks.slice(0, 3)) {
     try {
@@ -651,7 +751,7 @@ function pickVideoIndex(videos: HTMLVideoElement[]): number {
   return idx >= 0 ? idx : 0;
 }
 
-/** Extract captions from YouTube / Bilibili player data or native `<track>` elements. */
+/** Extract captions from YouTube / Bilibili / TED player data or native `<track>` elements. */
 export async function extractVideoCaptions(doc: Document, loc: Location): Promise<VideoCaptureResult> {
   const videos = Array.from(doc.querySelectorAll('video'));
   const videoIndex = pickVideoIndex(videos);
@@ -669,6 +769,10 @@ export async function extractVideoCaptions(doc: Document, loc: Location): Promis
       source: 'none',
       error: '无法读取 B 站视频信息：请刷新页面后重试（番剧、直播暂不支持视频总结）',
     };
+  }
+
+  if (isTedHost(loc.hostname)) {
+    return extractTedVideo(doc, base);
   }
 
   const yt = extractYoutubeTracks(doc);
