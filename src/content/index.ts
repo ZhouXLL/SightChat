@@ -360,6 +360,14 @@ function boot(): void {
   };
   let dragStart: { id: number; px: number; py: number; bx: number; by: number; moved: boolean } | null = null;
   let dragEndedAt = 0;
+  let hoverLeaveTimer = 0;
+
+  function clearHoverLeave(): void {
+    if (hoverLeaveTimer) {
+      window.clearTimeout(hoverLeaveTimer);
+      hoverLeaveTimer = 0;
+    }
+  }
 
   function clampNum(v: number, min: number, max: number): number {
     return Math.min(Math.max(v, min), Math.max(min, max));
@@ -621,6 +629,8 @@ function boot(): void {
     if (!dragStart.moved) {
       if (Math.hypot(dx, dy) < 5) return;
       dragStart.moved = true;
+      clearHoverLeave();
+      ball.hover = false;
       ball.dragging = true;
       ui.ball.classList.add('sc-dragging');
       updatePeek();
@@ -666,12 +676,19 @@ function boot(): void {
     else void openPanel();
   });
   ui.ball.addEventListener('pointerenter', () => {
+    clearHoverLeave();
     ball.hover = true;
     updatePeek();
   });
+  // Brief grace period so a momentary hit-test gap (e.g. while the pointer
+  // crosses the action tray or the tray animates) does not collapse the orb.
   ui.ball.addEventListener('pointerleave', () => {
-    ball.hover = false;
-    updatePeek();
+    clearHoverLeave();
+    hoverLeaveTimer = window.setTimeout(() => {
+      hoverLeaveTimer = 0;
+      ball.hover = false;
+      updatePeek();
+    }, 180);
   });
   // focusin/focusout bubble (unlike focus/blur), so they cover the orb and its
   // quick-action buttons. Keyboard focus keeps the capsule open; mouse focus does not.

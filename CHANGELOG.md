@@ -13,6 +13,10 @@
 - **README 宣传语改为「所见即所问」**：中英文 README 顶部标语、开篇介绍、主图说明与「划词即问」功能条目统一改为宣传语「所见即所问」（英文 `What you see is what you ask`）。
 - **仓库整理**：`release/` 仅保留最新版本的发布包（删除 v0.1.0–v0.1.25 旧包）；根目录的本地 `.miora` 文件移入 `.workbuddy/local/`；`docs/` 下新增界面截图目录，README 目录结构补充 `docs/` 说明。
 
+### Fixed
+
+- **悬浮球展开后滑向快捷按钮容易缩回**：此前 `.sc-ball-tools-top`（`bottom: 52px`）与 `.sc-ball-tools-bottom`（`top: 52px`）距 48px 球盒各有 4px 空隙，鼠标缓慢滑过空隙时命中页面正文，触发 `.sc-ball` 的 `pointerleave` 并立即移除 `sc-expanded`，工具按钮随之 `pointer-events: none` 缩回；只有快速滑动跨过空隙时才偶然能点中。现在：① 在 `.sc-ball.sc-expanded` 的 `::before` / `::after` 上加透明命中桥接，覆盖球中心到工具栈末端的整条垂直通道（默认 / `sc-down` / `sc-up` 三种布局分别覆盖上下 112/68、148、148px，`z-index: 0` 位于图标与按钮之下，外观零变化）；② `pointerleave` 增加 180ms 收起宽限（`pointerenter` 立即取消，拖动开始时清零并置 `ball.hover = false`），吸收展开动画期间的瞬时命中抖动。真实鼠标事件复现：修复前缓慢上滑在 y=327（球顶 330、上方工具底边 326）、下滑在 y=378（球底 378、下方工具顶边 382）即缩回，终点 `targetHover: false`；修复后默认布局上/下滑动全程 `collapses: 0`、`expanded: true`、`targetHover: true`，三种布局逐像素命中扫描（默认 285–388、flip-down 34–148、flip-up 574–683）均 0 断口。
+
 ## [0.1.26] - 2026-12-28
 
 ### Changed

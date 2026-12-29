@@ -36,15 +36,30 @@ export const PANEL_CSS = `
 .sc-ball:focus-visible .sc-ball-icon { border-radius: 24px; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #0d0d0d; }
 
 .sc-ball-icon {
-  position: absolute; left: 0; top: 0; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
+  position: absolute; left: 0; top: 0; width: 48px; height: 48px; z-index: 1; display: flex; align-items: center; justify-content: center;
   color: #fff; cursor: pointer; filter: drop-shadow(0 5px 11px rgba(0, 0, 0, .4));
 }
 .sc-ball-icon svg { display: block; }
 .sc-ball.sc-off .sc-ball-icon { opacity: .6; filter: grayscale(.85) drop-shadow(0 4px 10px rgba(0, 0, 0, .28)); }
 .sc-ball.sc-dragging .sc-ball-icon { cursor: grabbing; }
 
+/* Invisible hover bridge across the 4px gaps between the orb and its action
+   bubbles (and between stacked bubbles in flipped layouts), so sliding toward a
+   button never drops out of the orb. Only present while expanded, below the
+   buttons and icon, with zero visual footprint. */
+.sc-ball.sc-expanded::before,
+.sc-ball.sc-expanded::after {
+  content: ''; position: absolute; left: 0; width: 48px; z-index: 0; pointer-events: auto;
+}
+.sc-ball.sc-expanded::before { bottom: 24px; height: 112px; }
+.sc-ball.sc-expanded::after { top: 24px; height: 68px; }
+.sc-ball.sc-expanded.sc-down::before { content: none; }
+.sc-ball.sc-expanded.sc-down::after { height: 148px; }
+.sc-ball.sc-expanded.sc-up::before { height: 148px; }
+.sc-ball.sc-expanded.sc-up::after { content: none; }
+
 .sc-ball-tools {
-  position: absolute; left: 6px; width: 36px; display: flex; flex-direction: column; gap: 4px;
+  position: absolute; left: 6px; width: 36px; z-index: 1; display: flex; flex-direction: column; gap: 4px;
   opacity: 0; visibility: hidden; pointer-events: none;
   transition: opacity .14s ease, transform .24s cubic-bezier(.22, 1, .36, 1), visibility 0s linear .22s;
 }
@@ -73,7 +88,7 @@ export const PANEL_CSS = `
 .sc-orb-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px #0d0d0d, 0 0 0 4px #fff, 0 6px 16px rgba(0, 0, 0, .2); }
 .sc-orb-btn:disabled { opacity: .42; cursor: default; background: rgba(255, 255, 255, .82); color: #71717a; transform: none; box-shadow: 0 4px 12px rgba(0, 0, 0, .12), 0 0 0 1px rgba(0, 0, 0, .06); }
 
-.sc-ball-dot { position: absolute; left: 4px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: #f59e0b; border: 2px solid #fff; display: none; }
+.sc-ball-dot { position: absolute; left: 4px; top: 4px; width: 10px; height: 10px; z-index: 2; border-radius: 50%; background: #f59e0b; border: 2px solid #fff; display: none; }
 .sc-ball.sc-has-sel .sc-ball-dot { display: block; }
 
 /* panel */
