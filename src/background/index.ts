@@ -4,6 +4,7 @@ import {
   MIN_KEEP_ROUNDS,
   PORT_NAME,
   PROFILE_MERGE_EVERY_ROUNDS,
+  RECALL_TIMEOUT_MS,
   SHORT_TERM_ROUNDS,
   TEST_TIMEOUT_MS,
 } from '../shared/constants';
@@ -41,8 +42,10 @@ import {
   deleteConversationCascade,
   getAsset,
   getConversation,
+  getLastRound,
   getMessages,
   getProfile,
+  getRecentMessages,
   listConversations,
   listJobsByStatus,
   listMemories,
@@ -53,7 +56,7 @@ import {
   refreshMemoryCount,
   renameConversation,
 } from '../storage/repo';
-import { embedTexts } from './embedding';
+import { embedTexts, warmupEmbedding } from './embedding';
 import { buildExportMessages, stripMarkdownFence } from './exportdoc';
 import {
   looksLikeContextOverflow,
@@ -62,7 +65,7 @@ import {
   type WireMessage,
   type WirePart,
 } from './llm';
-import { enqueueJob, kickQueue, setJobNotifier } from './queue';
+import { beginChat, endChat, enqueueJob, kickQueue, setJobNotifier } from './queue';
 import { buildSummaryMessages, buildSummaryPlan, type SummaryInput } from './summarize';
 
 /* ----------------------------- runtime state ------------------------------- */
@@ -84,8 +87,10 @@ const runs = new Map<string, ActiveRun>();
  * of which reset the idle timer.
  */
 let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
+let keepAliveRefs = 0;
 
 function startKeepAlive(): void {
+  keepAliveRefs++;
   if (keepAliveTimer !== null) return;
   keepAliveTimer = setInterval(() => {
     try {
@@ -97,7 +102,8 @@ function startKeepAlive(): void {
 }
 
 function stopKeepAlive(): void {
-  if (keepAliveTimer === null) return;
+  keepAliveRefs = Math.max(0, keepAliveRefs - 1);
+  if (keepAliveRefs > 0 || keepAliveTimer === null) return;
   clearInterval(keepAliveTimer);
   keepAliveTimer = null;
 }
@@ -140,13 +146,14 @@ function dataUrlToBlob(dataUrl: string): { blob: Blob; mime: string } {
 }
 
 async function loadImageParts(ids: string[]): Promise<WirePart[]> {
-  const parts: WirePart[] = [];
-  for (const id of ids) {
-    const asset = await getAsset(id);
-    if (!asset) continue;
-    parts.push({ type: 'image_url', image_url: { url: await blobToDataUrl(asset.blob) } });
-  }
-  return parts;
+  const assets = await Promise.all(ids.map((id) => getAsset(id)));
+  const parts = await Promise.all(
+    assets.map(async (asset): Promise<WirePart | null> => {
+      if (!asset) return null;
+      return { type: 'image_url', image_url: { url: await blobToDataUrl(asset.blob) } };
+    }),
+  );
+  return parts.filter((p): p is WirePart => p !== null);
 }
 
 /* -------------------------------- session ops ------------------------------- */
@@ -203,6 +210,7 @@ async function handleChat(port: chrome.runtime.Port, msg: PortChatMessage): Prom
   const controller = new AbortController();
   runs.set(runId, { conversationId, controller });
   startKeepAlive();
+  beginChat();
 
   try {
     const config = await loadConfig();
@@ -215,44 +223,47 @@ async function handleChat(port: chrome.runtime.Port, msg: PortChatMessage): Prom
       });
       return;
     }
-    const convBefore = await getConversation(conversationId);
+
+    // Everything needed for the first prompt is independent of config except
+    // the embedding call, so start them all together instead of stacking waits.
+    const recallEnabled = embeddingReady(config);
+    const queryText = [msg.selection.slice(0, 400), msg.text].filter(Boolean).join('\n');
+    const [convBefore, messages, profile, lastRound, pool, embedded, imageParts] = await Promise.all([
+      getConversation(conversationId),
+      getRecentMessages(conversationId),
+      getProfile(conversationId).then((p) => p ?? null),
+      getLastRound(conversationId),
+      recallEnabled ? listMemories(conversationId) : Promise.resolve([]),
+      recallEnabled
+        ? embedTexts(config.embedding, [queryText], AbortSignal.timeout(RECALL_TIMEOUT_MS)).catch(
+            (err: unknown) => {
+              console.warn('[sightchat] recall failed; continuing without memories', err);
+              return null;
+            },
+          )
+        : Promise.resolve(null),
+      loadImageParts(msg.assetIds),
+    ]);
     if (!convBefore) {
       post(port, { t: 'error', runId, code: 'no_conversation', message: '会话不存在，请新建会话后再发送' });
       return;
     }
 
-    const messages = await getMessages(conversationId);
-    const profile = (await getProfile(conversationId)) ?? null;
-    const nextRound = messages.reduce((max, m) => Math.max(max, m.round), 0) + 1;
-
-    // Recall runs only inside this conversation's memory set. Embedding
-    // failure must never block the chat itself.
+    const nextRound = lastRound + 1;
+    // Recall runs only inside this conversation's memory set. A timed-out or
+    // failed embedding degrades to no memories rather than blocking the chat.
     let memories: ScoredMemory[] = [];
-    if (embeddingReady(config)) {
-      try {
-        const pool = await listMemories(conversationId);
-        if (pool.length > 0) {
-          const queryText = [msg.selection.slice(0, 400), msg.text].filter(Boolean).join('\n');
-          const embedded = await embedTexts(
-            config.embedding,
-            [queryText],
-            AbortSignal.timeout(TEST_TIMEOUT_MS),
-          );
-          memories = rankMemories(pool, embedded.vectors[0], {
-            model: embedded.model,
-            dim: embedded.dim,
-          });
-        }
-      } catch (err) {
-        console.warn('[sightchat] recall failed; continuing without memories', err);
-      }
+    if (pool.length > 0 && embedded) {
+      memories = rankMemories(pool, embedded.vectors[0], {
+        model: embedded.model,
+        dim: embedded.dim,
+      });
     }
 
     let history = roundsFromMessages(messages, SHORT_TERM_ROUNDS);
     let recallList = memories;
     let contextWindow =
       config.llm.contextWindow > 0 ? config.llm.contextWindow : lookupModel(config.llm.model).contextWindow;
-    const imageParts = await loadImageParts(msg.assetIds);
     let includeImages = imageParts.length > 0;
 
     type Assembled = ReturnType<typeof assembleContext>;
@@ -347,6 +358,8 @@ async function handleChat(port: chrome.runtime.Port, msg: PortChatMessage): Prom
     const meta = (assembledOut as Assembled).meta;
 
     let assistantMessageId = '';
+    let newMessages: Message[] = [];
+    let updatedConversation: Conversation | undefined;
     if (!aborted || streamedText.trim().length > 0) {
       const convNow = await getConversation(conversationId);
       if (convNow) {
@@ -378,6 +391,7 @@ async function handleChat(port: chrome.runtime.Port, msg: PortChatMessage): Prom
         };
         await addMessage(userMsg);
         await addMessage(assistantMsg);
+        newMessages = [userMsg, assistantMsg];
 
         const patch: Partial<Conversation> = {
           messageCount: (convNow.messageCount ?? 0) + 2,
@@ -386,12 +400,12 @@ async function handleChat(port: chrome.runtime.Port, msg: PortChatMessage): Prom
         if (convNow.title === '新会话' && nextRound === 1) {
           patch.title = msg.text.trim().slice(0, 20) || '新会话';
         }
-        await patchConversation(conversationId, patch);
-
-        await scheduleFollowUps(config, conversationId, nextRound, msg, streamedText);
+        updatedConversation = (await patchConversation(conversationId, patch)) ?? convNow;
       }
     }
 
+    // Send done immediately; follow-up jobs are written asynchronously so they
+    // never delay the user's completion signal.
     post(port, {
       t: 'done',
       runId,
@@ -400,7 +414,17 @@ async function handleChat(port: chrome.runtime.Port, msg: PortChatMessage): Prom
       truncated: finishReason === 'length',
       assistantMessageId,
       notice: notice || undefined,
+      newMessages: newMessages.length > 0 ? newMessages : undefined,
+      conversation: updatedConversation,
     });
+    if (updatedConversation) {
+      startKeepAlive();
+      void scheduleFollowUps(config, conversationId, nextRound, msg, streamedText)
+        .catch((err: unknown) => console.warn('[sightchat] follow-up scheduling failed', err))
+        .finally(() => {
+          if (runs.size === 0) stopKeepAlive();
+        });
+    }
   } catch (err) {
     const cfg = await loadConfig().catch(() => null);
     const info = errorInfo(await enrichFetchError(err, cfg?.llm.baseUrl ?? ''));
@@ -408,6 +432,7 @@ async function handleChat(port: chrome.runtime.Port, msg: PortChatMessage): Prom
   } finally {
     runs.delete(runId);
     if (runs.size === 0) stopKeepAlive();
+    endChat();
   }
 }
 
@@ -465,6 +490,7 @@ async function handleSummarize(port: chrome.runtime.Port, msg: PortSummarizeMess
   const controller = new AbortController();
   runs.set(runId, { conversationId, controller });
   startKeepAlive();
+  beginChat();
   let text = '';
   let aborted = false;
 
@@ -531,6 +557,7 @@ async function handleSummarize(port: chrome.runtime.Port, msg: PortSummarizeMess
   } finally {
     runs.delete(runId);
     if (runs.size === 0) stopKeepAlive();
+    endChat();
   }
 
   const convNow = await getConversation(conversationId);
@@ -666,18 +693,19 @@ async function handleRpc(req: RpcRequest): Promise<unknown> {
       return { id };
     }
     case 'assets.get': {
-      const out: Array<{ id: string; dataUrl: string }> = [];
-      for (const id of req.args.ids) {
-        const asset = await getAsset(id);
-        if (asset) out.push({ id, dataUrl: await blobToDataUrl(asset.blob) });
-      }
-      return out;
+      const assets = await Promise.all(req.args.ids.map((id) => getAsset(id)));
+      const out = await Promise.all(
+        assets.map(async (asset) =>
+          asset ? { id: asset.id, dataUrl: await blobToDataUrl(asset.blob) } : null,
+        ),
+      );
+      return out.filter((item): item is { id: string; dataUrl: string } => item !== null);
     }
     case 'jobs.pending':
       return { pending: await countPendingJobs(req.args.conversationId) };
     case 'jobs.run': {
       const pending = await countPendingJobs(req.args.conversationId);
-      kickQueue();
+      kickQueue(true);
       return { ran: pending };
     }
     case 'sessions.exportMarkdown': {
@@ -738,6 +766,10 @@ async function handleRpc(req: RpcRequest): Promise<unknown> {
         );
       }
       return { latencyMs: Date.now() - started, dim: res.dim, model: res.model };
+    }
+    case 'warmup.embedding': {
+      warmupEmbedding((await loadConfig()).embedding);
+      return { started: true };
     }
   }
 }
@@ -833,6 +865,7 @@ async function bootstrap(): Promise<void> {
       await putJob(job);
     }
     const config = await loadConfig();
+    warmupEmbedding(config.embedding);
     if (config.ui.autoExtract) kickQueue();
   } catch (err) {
     console.warn('[sightchat] bootstrap failed', err);

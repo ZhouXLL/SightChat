@@ -55,6 +55,10 @@ export interface PortDone {
   assistantMessageId: string;
   /** Optional one-off notice for the UI, e.g. "images were dropped and the request was retried". */
   notice?: string;
+  /** Newly persisted messages, letting the UI append incrementally instead of refetching everything. */
+  newMessages?: Message[];
+  /** Updated conversation row after a chat round (title / messageCount / updatedAt). */
+  conversation?: Conversation;
 }
 
 export interface PortError {
@@ -97,6 +101,7 @@ export interface RpcRequestMap {
   'memories.reembed': { conversationId: string };
   'test.llm': Record<string, never>;
   'test.embedding': Record<string, never>;
+  'warmup.embedding': Record<string, never>;
 }
 
 export type RpcMethod = keyof RpcRequestMap;
@@ -130,6 +135,7 @@ export interface RpcResultMap {
   'memories.reembed': { updated: number; skipped: number };
   'test.llm': { latencyMs: number; reply: string; model: string };
   'test.embedding': { latencyMs: number; dim: number; model: string };
+  'warmup.embedding': { started: boolean };
 }
 
 export function isRpcRequest(value: unknown): value is RpcRequest {

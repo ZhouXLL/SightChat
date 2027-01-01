@@ -25,6 +25,13 @@ const IMAGE_REJECTION_RE =
 const CONTEXT_OVERFLOW_RE =
   /(?:context[_\s-]?length|maximum\s+context|context\s+window|too\s+many\s+tokens|token\s+limit|prompt\s+is\s+too\s+long|input\s+is\s+too\s+long|request\s+too\s+large|reduce\s+(?:the\s+)?length|context_length_exceeded|range\s+of\s+input\s+length|maximum\s+prompt|长度超过|超过.{0,8}(?:长度|token|上限))/i;
 
+interface ParamSupport {
+  temperatureOk: boolean;
+  maxTokensOk: boolean;
+}
+/** Remember which optional request fields a model rejects to avoid 400 retries on every turn. */
+const paramSupport = new Map<string, ParamSupport>();
+
 /** True when a provider's HTTP 400 body says the model does not accept image parts. */
 export function looksLikeImageRejection(detail: string): boolean {
   return IMAGE_REJECTION_RE.test(detail);
@@ -115,12 +122,14 @@ export async function streamChat(
     return JSON.stringify(body);
   };
 
-  let withTemperature = true;
-  let withMaxTokens = Math.floor(config.maxTokens || 0) > 0;
+  const cacheKey = `${url}|${config.model.trim()}`;
+  const support = paramSupport.get(cacheKey) ?? { temperatureOk: true, maxTokensOk: true };
+  let withTemperature = support.temperatureOk;
+  let withMaxTokens = support.maxTokensOk && Math.floor(config.maxTokens || 0) > 0;
   let res: Response;
   // Some reasoning models reject `temperature`; newer OpenAI models reject
   // `max_tokens` (they want max_completion_tokens). Drop whichever is refused
-  // and retry (at most once per parameter).
+  // and retry (at most once per parameter), remembering the result per model.
   for (let attempt = 0; ; attempt++) {
     res = await fetch(url, {
       method: 'POST',
@@ -134,8 +143,15 @@ export async function streamChat(
     const dropMax = withMaxTokens && /max_tokens|max_completion_tokens|max_output_tokens/i.test(detail);
     if (!dropTemp && !dropMax) throw new ApiError('http_400', detail || 'Bad Request');
     if (attempt >= 2) throw new ApiError('http_400', detail || 'Bad Request');
-    if (dropTemp) withTemperature = false;
-    if (dropMax) withMaxTokens = false;
+    if (dropTemp) {
+      withTemperature = false;
+      support.temperatureOk = false;
+    }
+    if (dropMax) {
+      withMaxTokens = false;
+      support.maxTokensOk = false;
+    }
+    paramSupport.set(cacheKey, support);
   }
   if (!res.ok) {
     const detail = await safeText(res);

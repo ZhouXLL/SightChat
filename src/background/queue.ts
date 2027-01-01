@@ -1,4 +1,4 @@
-import { EXTRACT_TIMEOUT_MS, MEMORY_DEDUP_SIM } from '../shared/constants';
+import { EXTRACT_TIMEOUT_MS, JOB_IDLE_DELAY_MS, MEMORY_DEDUP_SIM } from '../shared/constants';
 import { errorInfo } from '../shared/errors';
 import { newId, now, sleep } from '../shared/ids';
 import type { AppConfig, JobPayload, JobRecord, MemoryRecord } from '../shared/types';
@@ -19,7 +19,7 @@ import {
   countPendingJobs,
   getConversation,
   getJob,
-  getMessages,
+  getMessagesByRoundRange,
   getProfile,
   listJobsByStatus,
   listMemories,
@@ -35,6 +35,9 @@ import { streamChat } from './llm';
 const MAX_ATTEMPTS = 3;
 
 let running = false;
+let chatRuns = 0;
+let lastChatEndAt = 0;
+let yieldTimer: ReturnType<typeof setTimeout> | null = null;
 let onJobsChanged: ((conversationId: string, pending: number) => void) | null = null;
 
 export function setJobNotifier(fn: (conversationId: string, pending: number) => void): void {
@@ -60,22 +63,61 @@ export async function enqueueJob(input: {
   return job;
 }
 
+/** Called while a user chat is streaming; defers background jobs until it ends. */
+export function beginChat(): void {
+  chatRuns++;
+  if (yieldTimer) {
+    clearTimeout(yieldTimer);
+    yieldTimer = null;
+  }
+}
+
+export function endChat(): void {
+  chatRuns = Math.max(0, chatRuns - 1);
+  if (chatRuns === 0) {
+    lastChatEndAt = Date.now();
+    scheduleYieldKick(JOB_IDLE_DELAY_MS);
+  }
+}
+
+function scheduleYieldKick(delay: number): void {
+  if (yieldTimer) return;
+  yieldTimer = setTimeout(() => {
+    yieldTimer = null;
+    kickQueue();
+  }, Math.max(0, delay));
+}
+
 /**
- * Serial queue: one job at a time so background extraction never races the
- * user's own chat request against the same API key (RPM limits).
+ * Serial queue: one job at a time, and it yields to active user chats so
+ * background extraction never competes with the user's own API requests.
+ * `force` bypasses the idle delay for explicit "run jobs now" actions.
  */
-export function kickQueue(): void {
+export function kickQueue(force = false): void {
   if (running) return;
+  if (yieldTimer) {
+    clearTimeout(yieldTimer);
+    yieldTimer = null;
+  }
+  if (!force) {
+    if (chatRuns > 0) return; // endChat() will kick once the stream finishes
+    const elapsed = Date.now() - lastChatEndAt;
+    if (elapsed < JOB_IDLE_DELAY_MS) {
+      scheduleYieldKick(JOB_IDLE_DELAY_MS - elapsed);
+      return;
+    }
+  }
   running = true;
-  void drainQueue()
+  void drainQueue(force)
     .catch((err) => console.warn('[sightchat] queue drain failed', err))
     .finally(() => {
       running = false;
     });
 }
 
-async function drainQueue(): Promise<void> {
+async function drainQueue(force: boolean): Promise<void> {
   for (;;) {
+    if (!force && chatRuns > 0) return;
     const pending = await listJobsByStatus('pending');
     if (pending.length === 0) return;
     pending.sort((a, b) => a.createdAt - b.createdAt);
@@ -256,10 +298,8 @@ async function runSummaryJob(job: JobRecord, config: AppConfig): Promise<void> {
   const toRound = job.payload.toRound ?? 0;
   if (toRound < fromRound) return;
 
-  const all = await getMessages(job.conversationId);
-  const victimRounds = roundsFromMessages(all, 10_000).filter(
-    (r) => r.round >= fromRound && r.round <= toRound,
-  );
+  const all = await getMessagesByRoundRange(job.conversationId, fromRound, toRound);
+  const victimRounds = roundsFromMessages(all, 10_000);
   if (victimRounds.length === 0) return;
 
   const prompt = buildIncrementalSummaryPrompt(conv.summary, victimRounds);

@@ -96,6 +96,7 @@ export function renderMarkdown(source: string): string {
  * attributes and code fences with markup stay intact.
  */
 export function decorateTimestamps(html: string, videoIndex: number): string {
+  if (!html.includes('[')) return html;
   const idx = Number.isFinite(videoIndex) ? Math.max(0, Math.floor(videoIndex)) : 0;
   let codeDepth = 0;
   return html

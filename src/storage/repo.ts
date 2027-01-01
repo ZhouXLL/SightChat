@@ -1,3 +1,4 @@
+import { SHORT_TERM_ROUNDS } from '../shared/constants';
 import { newId, now } from '../shared/ids';
 import type {
   AssetRecord,
@@ -115,6 +116,66 @@ function deleteByIndex(index: IDBIndex, query: IDBValidKey, onDeleted?: () => vo
 
 export async function getMessages(conversationId: string): Promise<Message[]> {
   const list = await dbGetAllByIndex<Message>('messages', 'byConversationOnly', conversationId);
+  return list.sort((a, b) => a.round - b.round || a.createdAt - b.createdAt);
+}
+
+async function readMessagesByRound(
+  conversationId: string,
+  fromRound: number,
+  toRound: number,
+  direction: IDBCursorDirection,
+  maxRounds?: number,
+): Promise<Message[]> {
+  const db = await openDb();
+  const index = db.transaction('messages', 'readonly').objectStore('messages').index('byConversation');
+  const range = IDBKeyRange.bound([conversationId, fromRound], [conversationId, toRound]);
+  return new Promise<Message[]>((resolve, reject) => {
+    const out: Message[] = [];
+    const req = index.openCursor(range, direction);
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor) {
+        resolve(out);
+        return;
+      }
+      const msg = cursor.value as Message;
+      if (maxRounds !== undefined && out.length > 0 && Math.abs(out[0].round - msg.round) >= maxRounds) {
+        resolve(out);
+        return;
+      }
+      out.push(msg);
+      cursor.continue();
+    };
+    req.onerror = () => reject(req.error ?? new Error('IndexedDB cursor failed'));
+  });
+}
+
+/** Only load the short-term window needed for the next prompt, not a whole long session. */
+export async function getRecentMessages(
+  conversationId: string,
+  limitRounds = SHORT_TERM_ROUNDS,
+): Promise<Message[]> {
+  const list = await readMessagesByRound(
+    conversationId,
+    0,
+    Number.MAX_SAFE_INTEGER,
+    'prev',
+    limitRounds,
+  );
+  return list.sort((a, b) => a.round - b.round || a.createdAt - b.createdAt);
+}
+
+export async function getLastRound(conversationId: string): Promise<number> {
+  const list = await readMessagesByRound(conversationId, 0, Number.MAX_SAFE_INTEGER, 'prev', 1);
+  return list[0]?.round ?? 0;
+}
+
+export async function getMessagesByRoundRange(
+  conversationId: string,
+  fromRound: number,
+  toRound: number,
+): Promise<Message[]> {
+  const list = await readMessagesByRound(conversationId, fromRound, toRound, 'next');
   return list.sort((a, b) => a.round - b.round || a.createdAt - b.createdAt);
 }
 

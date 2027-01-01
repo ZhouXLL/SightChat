@@ -4,6 +4,7 @@ import { decorateTimestamps, escapeHtml, renderMarkdown } from '../shared/markdo
 import { formatTimestamp } from '../shared/time';
 import type {
   PortClientMessage,
+  PortDone,
   PortServerMessage,
   RpcMethod,
   RpcRequestMap,
@@ -52,9 +53,15 @@ interface Streaming {
   userSelection: string;
   userImages: string[];
   text: string;
+  /** How many characters of `text` are currently on screen (smooth reveal). */
+  shown: number;
   kind?: 'chat' | 'page' | 'video';
   status?: string;
   videoIndex?: number;
+  /** Summary is collecting its source (transcript / page text) before any port message is sent. */
+  preparing?: boolean;
+  /** `done` payload waiting for the smooth reveal to catch up before finishing. */
+  finishing?: PortDone;
 }
 
 interface Ui {
@@ -321,6 +328,8 @@ function boot(): void {
     stopThinking();
     thinkingTimer = window.setInterval(() => {
       thinkingIdx = (thinkingIdx + 1) % THINKING_PHRASES.length;
+      // An explicit status ("正在读取视频字幕…") is more useful than a playful phrase.
+      if (state.streaming?.status) return;
       const el = shadow.querySelector('.sc-thinking-text');
       if (el) el.textContent = THINKING_PHRASES[thinkingIdx];
     }, 2400);
@@ -782,7 +791,7 @@ function boot(): void {
         break;
       case 'done':
         if (msg.notice) showToast(msg.notice);
-        void finishStreaming();
+        void finishStreaming(msg);
         break;
       case 'error':
         onStreamError(msg.message || '请求失败', msg.code);
@@ -795,6 +804,7 @@ function boot(): void {
   function scheduleStreamRender(): void {
     if (rafPending) return;
     rafPending = true;
+    // Coalesce to one render per animation frame: smooth without timer jitter.
     requestAnimationFrame(() => {
       rafPending = false;
       updateStreamingBubble();
@@ -808,14 +818,15 @@ function boot(): void {
     return `<div class="sc-thinking"><span class="sc-thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="sc-thinking-text">${escapeHtml(phrase)}</span></div>`;
   }
 
-  function userMessageHtml(text: string, selection: string, imageUrls: string[]): string {
+  function userMessageHtml(text: string, selection: string, imageUrls: string[], id = ''): string {
     const sel = selection
       ? `<div class="sc-attn">引用选区：${escapeHtml(selection.replace(/\s+/g, ' ').slice(0, 80))}${selection.length > 80 ? '…' : ''}</div>`
       : '';
     const imgs = imageUrls.length
       ? `<div class="sc-imgs">${imageUrls.map((u) => `<img class="sc-img" src="${escapeHtml(u)}" alt="图片" title="点击放大" data-act="preview-image" />`).join('')}</div>`
       : '';
-    return `<div class="sc-msg sc-user">${sel}<div class="sc-msg-txt">${escapeHtml(text)}</div>${imgs}</div>`;
+    const idAttr = id ? ` id="${id}"` : '';
+    return `<div${idAttr} class="sc-msg sc-user">${sel}<div class="sc-msg-txt">${escapeHtml(text)}</div>${imgs}</div>`;
   }
 
   function messageHtml(m: Message): string {
@@ -831,9 +842,56 @@ function boot(): void {
     return `<div class="sc-msg sc-assistant"><div class="sc-md">${decorateTimestamps(renderMarkdown(m.content), state.videoIndex)}</div>${trunc}</div>`;
   }
 
+  /**
+   * Split Markdown into top-level blocks (blank-line separated, fenced code
+   * blocks kept whole) so completed blocks can be cached while streaming.
+   */
+  function splitStreamBlocks(text: string): string[] {
+    const blocks: string[] = [];
+    let start = 0;
+    let inFence = false;
+    let i = 0;
+    while (i < text.length) {
+      const nl = text.indexOf('\n', i);
+      const lineEnd = nl < 0 ? text.length : nl;
+      const line = text.slice(i, lineEnd).trim();
+      if (line.startsWith('```') || line.startsWith('~~~')) inFence = !inFence;
+      if (!inFence && line === '' && nl >= 0) {
+        if (nl > start) blocks.push(text.slice(start, nl));
+        start = nl + 1;
+      }
+      if (nl < 0) break;
+      i = nl + 1;
+    }
+    if (start < text.length) blocks.push(text.slice(start));
+    return blocks;
+  }
+
+  // Completed blocks keep their sanitized HTML; only the tail block is
+  // re-parsed each frame, so long answers don't get heavier as they grow.
+  const streamBlockCache = new Map<string, string>();
+
+  function renderStreamMarkdown(text: string, videoIndex: number): string {
+    const blocks = splitStreamBlocks(text);
+    if (blocks.length <= 1) return decorateTimestamps(renderMarkdown(text), videoIndex);
+    const last = blocks.length - 1;
+    let out = '';
+    for (let i = 0; i < blocks.length; i++) {
+      const block = blocks[i];
+      let html = i === last ? undefined : streamBlockCache.get(block);
+      if (html === undefined) {
+        html = decorateTimestamps(renderMarkdown(block), videoIndex);
+        if (i !== last) streamBlockCache.set(block, html);
+      }
+      out += html;
+    }
+    return out;
+  }
+
   function streamingInner(s: Streaming): string {
-    const body = s.text
-      ? decorateTimestamps(renderMarkdown(s.text), s.videoIndex ?? state.videoIndex)
+    const text = s.text.slice(0, s.shown);
+    const body = text
+      ? renderStreamMarkdown(text, s.videoIndex ?? state.videoIndex)
       : thinkingHtml(s.status);
     return `<div class="sc-md">${body}</div>`;
   }
@@ -842,13 +900,33 @@ function boot(): void {
     const s = state.streaming;
     if (!s) return;
     if (s.text) stopThinking();
+    const total = s.text.length;
+    if (s.shown < total) {
+      // Smooth reveal: emit a slice of the backlog each frame so bursty arrivals
+      // from the model or a buffering proxy still roll out continuously, while
+      // catching up within ~12 frames so the display never lags far behind.
+      const pending = total - s.shown;
+      let next = Math.min(total, s.shown + Math.max(1, Math.ceil(pending / 12)));
+      // Never split a surrogate pair.
+      const code = s.text.charCodeAt(next - 1);
+      if (next < total && code >= 0xd800 && code <= 0xdbff) next = Math.min(total, next + 1);
+      s.shown = next;
+    }
     const el = shadow.getElementById('sc-stream');
     if (!el) {
       renderMessages();
+      if (s.shown < total || s.finishing) scheduleStreamRender();
       return;
     }
     el.innerHTML = streamingInner(s);
     scrollToBottom();
+    if (s.shown < total) {
+      scheduleStreamRender();
+    } else if (s.finishing) {
+      const done = s.finishing;
+      s.finishing = undefined;
+      void finishStreaming(done);
+    }
   }
 
   const SETTINGS_HINT_CODES = new Set([
@@ -885,7 +963,7 @@ function boot(): void {
     for (const m of state.messages) parts.push(messageHtml(m));
     const s = state.streaming;
     if (s) {
-      parts.push(userMessageHtml(s.userText, s.userSelection, s.userImages));
+      parts.push(userMessageHtml(s.userText, s.userSelection, s.userImages, 'sc-stream-user'));
       parts.push(`<div class="sc-msg sc-assistant" id="sc-stream">${streamingInner(s)}</div>`);
     }
     if (state.streamError) parts.push(errorHtml(state.streamError, state.streamErrorCode));
@@ -972,9 +1050,21 @@ function boot(): void {
 
   /* ------------------------------ data flow ------------------------------ */
 
+  let warmupSent = false;
+
+  /** Fire-and-forget local embedding model warmup so it is ready before send. */
+  function warmupEmbedding(): void {
+    if (warmupSent || !state.config?.embeddingReady) return;
+    warmupSent = true;
+    void rpc('warmup.embedding', {}).catch(() => {
+      warmupSent = false;
+    });
+  }
+
   async function refreshConfig(): Promise<void> {
     try {
       state.config = await rpc('config.public', {});
+      warmupEmbedding();
     } catch {
       /* keep previous */
     }
@@ -1022,8 +1112,8 @@ function boot(): void {
     renderSessions();
   }
 
-  async function openPanel(): Promise<void> {
-    await ensurePanelSize();
+  /** Synchronously reveal the panel (no awaits) so clicks get instant feedback. */
+  function revealPanel(): void {
     state.open = true;
     ui.panel.hidden = false;
     setConvMenu(false);
@@ -1032,15 +1122,19 @@ function boot(): void {
     updatePeek();
     renderChips();
     renderTools();
-    await refreshConfig();
-    await refreshConversations();
-    await refreshDetail();
-    renderAll();
     try {
       ui.input.focus({ preventScroll: true });
     } catch {
       /* ignore */
     }
+  }
+
+  async function openPanel(): Promise<void> {
+    await ensurePanelSize();
+    revealPanel();
+    await Promise.all([refreshConfig(), refreshConversations()]);
+    await refreshDetail();
+    renderAll();
   }
 
   function closePanel(): void {
@@ -1175,6 +1269,16 @@ function boot(): void {
 
   function abortStream(): void {
     if (!state.streaming) return;
+    // Nothing has been sent to the worker yet: cancel the preparation locally.
+    if (state.streaming.preparing) {
+      stopThinking();
+      stopPing();
+      state.streaming = null;
+      state.streamError = null;
+      renderMessages();
+      renderTools();
+      return;
+    }
     try {
       port?.postMessage({ t: 'abort', runId: state.streaming.runId } satisfies PortClientMessage);
     } catch {
@@ -1182,12 +1286,51 @@ function boot(): void {
     }
   }
 
-  async function finishStreaming(): Promise<void> {
+  async function finishStreaming(done?: PortDone): Promise<void> {
     stopPing();
     stopThinking();
-    if (!state.streaming) return;
+    const s = state.streaming;
+    if (!s) return;
+    if (s.shown < s.text.length) {
+      // The model finished while characters are still being revealed; wait for
+      // the smooth reveal to catch up so the tail doesn't flash in at once.
+      s.finishing = done;
+      scheduleStreamRender();
+      return;
+    }
     state.streaming = null;
     state.streamError = null;
+    streamBlockCache.clear();
+    const fresh = done?.newMessages;
+    // Incremental append: avoids two RPC round-trips and re-rendering the whole
+    // history when a chat round completes.
+    if (fresh && fresh.length > 0 && done?.conversation && state.convId === done.conversation.id) {
+      const userMsg = fresh.find((m) => m.role === 'user');
+      userMsg?.assets.forEach((id, i) => {
+        const url = s.userImages[i];
+        if (url) state.assetUrls.set(id, url);
+      });
+      for (const m of fresh) {
+        if (!state.messages.some((x) => x.id === m.id)) state.messages.push(m);
+      }
+      const conv = done.conversation;
+      const idx = state.conversations.findIndex((c) => c.id === conv.id);
+      if (idx >= 0) state.conversations[idx] = conv;
+      else state.conversations.unshift(conv);
+
+      // Replace both temporary bubbles rendered during streaming with the
+      // persisted user/assistant messages (otherwise the question appears twice).
+      shadow.getElementById('sc-stream-user')?.remove();
+      shadow.getElementById('sc-stream')?.remove();
+      const holder = document.createElement('div');
+      holder.innerHTML = fresh.map(messageHtml).join('');
+      while (holder.firstChild) ui.msgs.appendChild(holder.firstChild);
+      scrollToBottom(true);
+      renderSessions();
+      renderJobs();
+      renderTools();
+      return;
+    }
     await refreshConversations();
     await refreshDetail();
     renderAll();
@@ -1198,6 +1341,7 @@ function boot(): void {
     stopThinking();
     const s = state.streaming;
     state.streaming = null;
+    streamBlockCache.clear();
     state.streamError = message;
     state.streamErrorCode = code ?? null;
     if (s && (s.kind === 'chat' || !s.kind)) {
@@ -1242,22 +1386,25 @@ function boot(): void {
     }
 
     // Persist images as assets first: the port message never carries base64.
-    const assetIds: string[] = [];
-    const dataUrls: string[] = [];
-    for (const img of state.images) {
-      try {
-        const res = await rpc('assets.put', {
-          conversationId: state.convId,
-          dataUrl: img.dataUrl,
-          width: img.width,
-          height: img.height,
-        });
-        assetIds.push(res.id);
-        dataUrls.push(img.dataUrl);
-      } catch {
-        showToast('图片保存失败，已忽略该图片');
-      }
-    }
+    const convId = state.convId;
+    const stored = await Promise.all(
+      state.images.map(async (img) => {
+        try {
+          const res = await rpc('assets.put', {
+            conversationId: convId,
+            dataUrl: img.dataUrl,
+            width: img.width,
+            height: img.height,
+          });
+          return { id: res.id, dataUrl: img.dataUrl };
+        } catch {
+          showToast('图片保存失败，已忽略该图片');
+          return null;
+        }
+      }),
+    );
+    const assetIds = stored.filter((s): s is { id: string; dataUrl: string } => s !== null).map((s) => s.id);
+    const dataUrls = stored.filter((s): s is { id: string; dataUrl: string } => s !== null).map((s) => s.dataUrl);
 
     const runId = newId('run');
     thinkingIdx = 0;
@@ -1267,7 +1414,9 @@ function boot(): void {
       userSelection: state.selection,
       userImages: dataUrls,
       text: '',
+      shown: 0,
     };
+    streamBlockCache.clear();
     state.streamError = null;
     startThinking();
 
@@ -1295,15 +1444,66 @@ function boot(): void {
     }
   }
 
+  /** Drop a summary placeholder that never got sent to the worker. */
+  function cancelPreparing(runId: string): void {
+    if (state.streaming?.runId !== runId) return;
+    stopThinking();
+    stopPing();
+    state.streaming = null;
+    state.streamError = null;
+    renderMessages();
+    renderTools();
+  }
+
   /** Start a streaming page or video-caption summary in the active conversation. */
   async function startSummary(kind: 'page' | 'video'): Promise<void> {
     if (state.streaming) return;
+    // Open the panel on the spot: fetching a transcript or page text can take
+    // seconds, and the user needs immediate feedback that the click registered.
+    revealPanel();
+    void ensurePanelSize().then(() => positionPanel());
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+
     if (!state.config) await refreshConfig();
     if (!state.config?.configured) {
       showToast('请先配置模型 API');
       renderMessages();
       return;
     }
+    if (!state.convId) {
+      await createNewConversation();
+      if (!state.convId) return;
+    }
+    // Refresh session list + history in the background so the freshly opened
+    // panel shows the real conversation while the summary is being prepared.
+    void refreshConversations().then(() => refreshDetail());
+
+    const runId = newId('run');
+    const label = kind === 'video' ? '视频总结' : '整页速读';
+    const fallbackTitle = (document.title || '当前页面').trim().slice(0, 40) || '当前页面';
+    thinkingIdx = 0;
+    state.videoIndex = 0;
+    state.streamError = null;
+    state.streaming = {
+      runId,
+      userText: `${label}：${fallbackTitle}`,
+      userSelection: '',
+      userImages: [],
+      text: '',
+      shown: 0,
+      kind,
+      videoIndex: 0,
+      status: kind === 'video' ? '正在读取视频字幕…' : '正在读取页面正文…',
+      preparing: true,
+    };
+    streamBlockCache.clear();
+    startThinking();
+    renderMessages();
+    renderTools();
+    // Yield a frame so the preparing state paints before heavier work begins.
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    const stillPreparing = (): boolean => state.streaming?.runId === runId;
+
     let title: string;
     let content: string;
     let durationSec: number | undefined;
@@ -1311,6 +1511,7 @@ function boot(): void {
     if (kind === 'page') {
       const page = extractPageContent(document, location);
       if (page.text.length < 120) {
+        cancelPreparing(runId);
         showToast('当前页面没有可读取的正文');
         return;
       }
@@ -1318,7 +1519,9 @@ function boot(): void {
       content = page.text;
     } else {
       const video = await extractVideoCaptions(document, location);
+      if (!stillPreparing()) return;
       if (video.cues.length === 0) {
+        cancelPreparing(runId);
         showToast(video.error || '当前视频没有可用字幕');
         return;
       }
@@ -1328,27 +1531,15 @@ function boot(): void {
       durationSec = video.durationSec;
       videoIndex = video.videoIndex;
     }
-    if (state.streaming) return;
-    if (!state.convId) await createNewConversation();
-    if (!state.convId) return;
-    // The summary streams into the panel, so make sure it is visible.
-    if (!state.open) await openPanel();
-    if (state.streaming) return;
+    if (!stillPreparing()) return;
+    const s = state.streaming;
+    if (!s) return;
 
-    const runId = newId('run');
+    s.preparing = false;
+    s.status = undefined;
+    s.videoIndex = videoIndex;
+    s.userText = `${label}：${title}`;
     state.videoIndex = videoIndex;
-    thinkingIdx = 0;
-    state.streaming = {
-      runId,
-      userText: `${kind === 'video' ? '视频总结' : '整页速读'}：${title}`,
-      userSelection: '',
-      userImages: [],
-      text: '',
-      kind,
-      videoIndex,
-    };
-    state.streamError = null;
-    startThinking();
     renderMessages();
     renderTools();
     try {

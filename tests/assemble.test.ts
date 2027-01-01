@@ -60,6 +60,33 @@ describe('assembleContext', () => {
     expect(out.meta.promptTokensEst).toBeLessThanOrEqual(out.meta.budgetTokens);
   });
 
+  it('keeps the stable system prefix unchanged when profile or recalled memories change', () => {
+    const base = {
+      systemPrompt: 'sys',
+      summary: '之前聊了 A',
+      selection: '',
+      history: [],
+      userText: 'question',
+      imageCount: 0,
+      contextWindow: 128000,
+      maxTokens: 1024,
+    };
+    const a = assembleContext({
+      ...base,
+      profile: baseProfile,
+      memories: [scored('m1', '旧记忆', 0.9)],
+    });
+    const b = assembleContext({
+      ...base,
+      profile: { ...baseProfile, fields: { interests: 'Go' } },
+      memories: [scored('m2', '新记忆', 0.8)],
+    });
+    const stablePrefix = 'sys\n\n<conversation_summary>\n之前聊了 A\n</conversation_summary>';
+    expect(a.systemText.startsWith(stablePrefix)).toBe(true);
+    expect(b.systemText.startsWith(stablePrefix)).toBe(true);
+    expect(a.systemText.indexOf('<user_profile>')).toBeLessThan(a.systemText.indexOf('<long_term_memory>'));
+  });
+
   it('drops the oldest rounds first while always keeping the latest 2', () => {
     const budget = promptBudget(1000, 200); // 650
     expect(budget).toBe(650);

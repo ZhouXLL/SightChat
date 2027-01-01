@@ -49,8 +49,60 @@ export async function embedTexts(
   signal?: AbortSignal,
 ): Promise<EmbedResult> {
   if (texts.length === 0) return { vectors: [], model: '', dim: 0 };
-  if (config.provider === 'local') return embedLocal(config, texts);
+  if (config.provider === 'local') return embedLocal(config, texts, signal);
   return embedViaApi(config, texts, signal);
+}
+
+/**
+ * chrome.runtime.sendMessage has no AbortSignal support, so race it with the
+ * caller's signal. A timed-out local inference keeps running in the offscreen
+ * document but can no longer delay the chat's first token.
+ */
+async function sendOffscreen<T>(message: unknown, signal?: AbortSignal): Promise<T | undefined> {
+  let onAbort: (() => void) | undefined;
+  const guard = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([chrome.runtime.sendMessage(message) as Promise<T | undefined>, guard]);
+  } finally {
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
+  }
+}
+
+let warming: Promise<void> | null = null;
+let warmedKey = '';
+
+/**
+ * Load the local embedding model ahead of the first chat turn (typically when
+ * the panel opens or a selection is captured). Fire-and-forget: never blocks UI.
+ */
+export function warmupEmbedding(config: EmbeddingConfig): void {
+  if (config.provider !== 'local' || !config.localModel.trim()) return;
+  const key = `${config.localModel.trim()}@${config.localMirror.trim()}`;
+  if (warmedKey === key || warming) return;
+  warming = (async () => {
+    await ensureOffscreen();
+    await sendOffscreen<OffscreenEmbedResponse>(
+      {
+        target: 'offscreen',
+        t: 'embed',
+        texts: ['warmup'],
+        model: config.localModel.trim(),
+        mirror: config.localMirror.trim(),
+      },
+      AbortSignal.timeout(60000),
+    );
+    warmedKey = key;
+  })()
+    .catch((err: unknown) => {
+      console.warn('[sightchat] embedding warmup failed', err);
+    })
+    .finally(() => {
+      warming = null;
+    });
 }
 
 async function embedViaApi(
@@ -92,16 +144,23 @@ async function embedViaApi(
   return { vectors, model: config.model.trim(), dim };
 }
 
-async function embedLocal(config: EmbeddingConfig, texts: string[]): Promise<EmbedResult> {
+async function embedLocal(
+  config: EmbeddingConfig,
+  texts: string[],
+  signal?: AbortSignal,
+): Promise<EmbedResult> {
   if (!config.localModel.trim()) throw new ApiError('bad_embedding_model', '未选择本地 Embedding 模型');
   await ensureOffscreen();
-  const response = (await chrome.runtime.sendMessage({
-    target: 'offscreen',
-    t: 'embed',
-    texts,
-    model: config.localModel.trim(),
-    mirror: config.localMirror.trim(),
-  })) as OffscreenEmbedResponse | undefined;
+  const response = await sendOffscreen<OffscreenEmbedResponse>(
+    {
+      target: 'offscreen',
+      t: 'embed',
+      texts,
+      model: config.localModel.trim(),
+      mirror: config.localMirror.trim(),
+    },
+    signal,
+  );
   if (!response || !response.ok || !response.vectors) {
     throw new ApiError(
       'local_embed_failed',

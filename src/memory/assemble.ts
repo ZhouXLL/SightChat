@@ -171,7 +171,12 @@ export function assembleContext(input: AssembleInput): AssembleOutput {
   const memorySection = memoryItems.length
     ? wrap('long_term_memory', memoryItems.map((t) => `- ${t}`).join('\n'))
     : '';
-  const systemText = [input.systemPrompt, profileText, memorySection, summaryText]
+  // Order from most stable to most volatile so the `system` prefix stays
+  // identical across turns when memory recall or the profile shifts, allowing
+  // providers with automatic prompt caching to reuse the cached prefix.
+  // Stable systemPrompt → summary (updates every ~10 rounds) → profile →
+  // query-dependent memories (re-ranked on every turn).
+  const systemText = [input.systemPrompt, summaryText, profileText, memorySection]
     .filter(Boolean)
     .join('\n\n');
 

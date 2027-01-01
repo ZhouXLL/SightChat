@@ -34,6 +34,10 @@ export const CONTEXT_SAFETY = 0.15;
 export const UNKNOWN_CONTEXT_WINDOW = 8192;
 
 export const TEST_TIMEOUT_MS = 20000;
+/** Recall sits on the critical path before the LLM request, so fail fast. */
+export const RECALL_TIMEOUT_MS = 3000;
+/** Background jobs yield to the user's chat for this long after the last run. */
+export const JOB_IDLE_DELAY_MS = 6000;
 export const CHAT_REQUEST_TIMEOUT_MS = 120000;
 export const EXTRACT_TIMEOUT_MS = 60000;
 

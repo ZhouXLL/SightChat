@@ -15,4 +15,9 @@ describe('decorateTimestamps', () => {
     const html = '<a title="[00:42]">[00:99] [abc]</a>';
     expect(decorateTimestamps(html, 0)).toBe(html);
   });
+
+  it('returns the original HTML when no bracket exists', () => {
+    const html = '<p>普通回答，没有时间戳</p>';
+    expect(decorateTimestamps(html, 3)).toBe(html);
+  });
 });
